@@ -1,0 +1,138 @@
+{
+  "entities": {
+    "FleetUnitOverride": {
+      "title": "FleetUnitOverride",
+      "description": "Showroom truck unit customization, new unit addition, or soft-deletion tombstone.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nameAr": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "nameEn": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "category": {
+          "type": "string",
+          "enum": ["rear", "side", "lowbed", "curtain", "tractor"],
+          "maxLength": 20
+        },
+        "year": {
+          "type": "number"
+        },
+        "price": {
+          "type": "number"
+        },
+        "power": {
+          "type": "number"
+        },
+        "payload": {
+          "type": "number"
+        },
+        "mileage": {
+          "type": "number"
+        },
+        "stock": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["available", "reserved", "sold"],
+          "maxLength": 20
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "isCustom": {
+          "type": "boolean"
+        },
+        "deleted": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "deleted", "updatedAt"]
+    },
+    "Inquiry": {
+      "title": "Inquiry",
+      "description": "Customer quote or truck inspection booking request submitted from the storefront.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "company": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 30
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "requestType": {
+          "type": "string",
+          "enum": ["inspection", "purchase"],
+          "maxLength": 20
+        },
+        "preferredDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "confirmed", "rejected", "contacted", "booked", "closed"],
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "phone", "requestType", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/fleetUnits/{unitId}": {
+      "schema": {
+        "$ref": "#/entities/FleetUnitOverride"
+      },
+      "description": "Publicly readable truck unit overrides, additions, and tombstones; writable exclusively by the verified showroom owner."
+    },
+    "/inquiries/{inquiryId}": {
+      "schema": {
+        "$ref": "#/entities/Inquiry"
+      },
+      "description": "Customer quote and inspection requests; publicly creatable with strict schema validation, readable/updatable/deletable exclusively by the verified showroom owner."
+    }
+  }
+}

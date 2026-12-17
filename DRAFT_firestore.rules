@@ -1,0 +1,107 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core helper primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Bootstrapped owner identity (requires verified Google email)
+    function isOwnerAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'ya780917@gmail.com';
+    }
+
+    // FleetUnitOverride validation blueprint
+    function isValidFleetUnit(data, unitId) {
+      return data.keys().hasAll(['id', 'deleted', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'nameAr', 'nameEn', 'category', 'year', 'price',
+          'power', 'payload', 'mileage', 'stock', 'status', 'image',
+          'isCustom', 'deleted', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == unitId
+        && data.deleted is bool
+        && data.updatedAt == request.time
+        && (!('nameAr' in data) || (data.nameAr is string && data.nameAr.size() <= 140))
+        && (!('nameEn' in data) || (data.nameEn is string && data.nameEn.size() <= 140))
+        && (!('category' in data) || (data.category is string && data.category.size() <= 20 && data.category in ['rear', 'side', 'lowbed', 'curtain', 'tractor']))
+        && (!('year' in data) || (data.year is number && data.year >= 1990 && data.year <= 2035))
+        && (!('price' in data) || (data.price is number && data.price > 0 && data.price <= 1000000000))
+        && (!('power' in data) || (data.power is number && data.power >= 0 && data.power <= 5000))
+        && (!('payload' in data) || (data.payload is number && data.payload >= 0 && data.payload <= 1000))
+        && (!('mileage' in data) || (data.mileage is number && data.mileage >= 0 && data.mileage <= 10000000))
+        && (!('stock' in data) || (data.stock is number && data.stock >= 0 && data.stock <= 1000))
+        && (!('status' in data) || (data.status is string && data.status.size() <= 20 && data.status in ['available', 'reserved', 'sold']))
+        && (!('image' in data) || (data.image is string && data.image.size() <= 350000))
+        && (!('isCustom' in data) || data.isCustom is bool);
+    }
+
+    // Inquiry validation blueprint
+    function isValidInquiry(data) {
+      return data.keys().hasAll(['name', 'phone', 'requestType', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'name', 'company', 'phone', 'email', 'model',
+          'requestType', 'preferredDate', 'message', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 30
+        && data.requestType is string && data.requestType.size() <= 20 && data.requestType in ['inspection', 'purchase']
+        && data.status is string && data.status.size() <= 20 && data.status in ['new', 'confirmed', 'rejected', 'contacted', 'booked', 'closed']
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time
+        && (!('company' in data) || (data.company is string && data.company.size() <= 120))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 120))
+        && (!('model' in data) || (data.model is string && data.model.size() <= 160))
+        && (!('preferredDate' in data) || (data.preferredDate is string && data.preferredDate.size() <= 40))
+        && (!('message' in data) || (data.message is string && data.message.size() <= 500));
+    }
+
+    // Publicly readable catalog overrides/units/tombstones (no PII); owner-only writes
+    match /fleetUnits/{unitId} {
+      allow get: if isValidId(unitId);
+      allow list: if true;
+      allow create: if isOwnerAdmin() && isValidId(unitId) && isValidFleetUnit(incoming(), unitId);
+      allow update: if isOwnerAdmin() && isValidId(unitId) && isValidFleetUnit(incoming(), unitId);
+      allow delete: if isOwnerAdmin() && isValidId(unitId);
+    }
+
+    // Customer inquiries (contains PII): public create with strict schema, owner-only read/update/delete
+    match /inquiries/{inquiryId} {
+      allow get: if isOwnerAdmin() && isValidId(inquiryId);
+      allow list: if isOwnerAdmin();
+      allow create: if isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().status == 'new'
+        && incoming().createdAt == request.time;
+      allow update: if isOwnerAdmin()
+        && isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isOwnerAdmin() && isValidId(inquiryId);
+    }
+  }
+}

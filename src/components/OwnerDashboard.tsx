@@ -1,0 +1,1180 @@
+import {useEffect, useState} from 'react';
+import {
+  Camera,
+  Check,
+  CheckCircle2,
+  ClipboardList,
+  ImagePlus,
+  KeyRound,
+  LogOut,
+  Phone,
+  Plus,
+  QrCode,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+  Truck,
+  X,
+  XCircle,
+} from 'lucide-react';
+import type {Lang} from '../data/i18n';
+import type {CategoryId, TruckUnit} from '../data/fleet';
+import type {AuthState} from './OwnerAuthForm';
+import {QrCodePanel} from './QrCodeModal';
+
+interface InquiryItem {
+  id: string;
+  name: string;
+  company: string;
+  phone: string;
+  email: string;
+  model: string;
+  requestType: 'inspection' | 'purchase';
+  preferredDate: string;
+  message: string;
+  status: 'new' | 'confirmed' | 'rejected' | 'contacted' | 'booked' | 'closed';
+  createdAt: string;
+}
+
+interface OwnerDashboardProps {
+  open: boolean;
+  onClose: () => void;
+  lang: Lang;
+  auth: AuthState;
+  fleet: TruckUnit[];
+  onRefreshFleet: () => Promise<void>;
+  onCredentialsUpdated: (token: string, ownerPhone: string) => void;
+  onLogout: () => void;
+}
+
+export function OwnerDashboard({
+  open,
+  onClose,
+  lang,
+  auth,
+  fleet,
+  onRefreshFleet,
+  onCredentialsUpdated,
+  onLogout,
+}: OwnerDashboardProps) {
+  const isAr = lang === 'ar';
+  const [tab, setTab] = useState<'inquiries' | 'trash' | 'fleet' | 'qr' | 'security'>('inquiries');
+  const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
+  const [loadingInquiries, setLoadingInquiries] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
+
+  // New unit state
+  const [newNameAr, setNewNameAr] = useState('');
+  const [newCategory, setNewCategory] = useState<CategoryId>('rear');
+  const [newYear, setNewYear] = useState('2021');
+  const [newPrice, setNewPrice] = useState('2300000');
+  const [newPower, setNewPower] = useState('449');
+  const [newPayload, setNewPayload] = useState('40');
+  const [newMileage, setNewMileage] = useState('250000');
+  const [newImageUrl, setNewImageUrl] = useState('');
+  const [uploadingNewImage, setUploadingNewImage] = useState(false);
+  const [uploadingUnitId, setUploadingUnitId] = useState<string | null>(null);
+  const [savingUnit, setSavingUnit] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+
+  // Price editing state
+  const [priceEdits, setPriceEdits] = useState<Record<string, string>>({});
+
+  // Security update state
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPhone, setNewPhone] = useState(auth.ownerPhone || '');
+  const [newPassword, setNewPassword] = useState('');
+  const [securityMsg, setSecurityMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || !auth.token) return;
+    setNewPhone(auth.ownerPhone || '');
+    void fetchInquiries();
+  }, [open, auth.token]);
+
+  async function fetchInquiries() {
+    if (!auth.token) return;
+    setLoadingInquiries(true);
+    try {
+      const res = await fetch('/api/inquiries', {
+        cache: 'no-store',
+        headers: {Authorization: `Bearer ${auth.token}`},
+      });
+      if (res.status === 401) {
+        onLogout();
+        return;
+      }
+      const data = await res.json();
+      setInquiries(Array.isArray(data.inquiries) ? data.inquiries : []);
+    } finally {
+      setLoadingInquiries(false);
+    }
+  }
+
+  async function updateInquiryStatus(
+    id: string,
+    status: InquiryItem['status'],
+    customFeedback?: string
+  ) {
+    if (!auth.token) return;
+    const res = await fetch(`/api/inquiries/${id}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${auth.token}`,
+      },
+      body: JSON.stringify({status}),
+    });
+    if (res.status === 401) {
+      onLogout();
+      return;
+    }
+    if (res.ok) {
+      setInquiries((prev) => prev.map((inq) => (inq.id === id ? {...inq, status} : inq)));
+      if (customFeedback) {
+        setFeedback(customFeedback);
+      } else if (status === 'confirmed') {
+        setFeedback(isAr ? 'تم تأكيد الطلب.' : 'Request confirmed.');
+      } else if (status === 'rejected') {
+        setFeedback(
+          isAr ? 'تم رفض الطلب ونقله إلى سلة المهملات.' : 'Request rejected and moved to trash.'
+        );
+      }
+    }
+  }
+
+  async function deleteInquiryPermanently(id: string) {
+    if (!auth.token) return;
+    const res = await fetch(`/api/inquiries/${id}`, {
+      method: 'DELETE',
+      headers: {Authorization: `Bearer ${auth.token}`},
+    });
+    if (res.status === 401) {
+      onLogout();
+      return;
+    }
+    if (res.ok) {
+      setInquiries((prev) => prev.filter((inq) => inq.id !== id));
+      setFeedback(isAr ? 'تم حذف الطلب نهائياً.' : 'Request permanently deleted.');
+    }
+  }
+
+  async function handleEmptyTrash() {
+    if (!auth.token) return;
+    const res = await fetch('/api/inquiries/trash/empty', {
+      method: 'DELETE',
+      headers: {Authorization: `Bearer ${auth.token}`},
+    });
+    if (res.status === 401) {
+      onLogout();
+      return;
+    }
+    if (res.ok) {
+      setInquiries((prev) => prev.filter((inq) => inq.status !== 'rejected'));
+      setConfirmEmptyTrash(false);
+      setFeedback(isAr ? 'تم إفراغ سلة المهملات.' : 'Trash emptied.');
+    }
+  }
+
+  async function compressAndUploadImage(file: File): Promise<string | null> {
+    if (!auth.token) return null;
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('read_failed'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('decode_failed'));
+        img.onload = () => {
+          const maxDim = 1280;
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('canvas_failed'));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.85));
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+
+    const res = await fetch('/api/upload-image', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${auth.token}`,
+      },
+      body: JSON.stringify({dataUrl}),
+    });
+    if (res.status === 401) {
+      onLogout();
+      return null;
+    }
+    const data = await res.json();
+    if (!res.ok) {
+      setFeedback(data.error || (isAr ? 'تعذر رفع الصورة.' : 'Failed to upload image.'));
+      return null;
+    }
+    return data.imageUrl as string;
+  }
+
+  async function handleNewImageFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingNewImage(true);
+    setFeedback(null);
+    try {
+      const url = await compressAndUploadImage(file);
+      if (url) {
+        setNewImageUrl(url);
+        setFeedback(isAr ? 'تم رفع صورة العربية بنجاح.' : 'Vehicle photo uploaded.');
+      }
+    } catch {
+      setFeedback(isAr ? 'تعذر قراءة ملف الصورة.' : 'Could not process image file.');
+    } finally {
+      setUploadingNewImage(false);
+    }
+  }
+
+  async function handleExistingUnitImage(unitId: string, e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingUnitId(unitId);
+    setFeedback(null);
+    try {
+      const url = await compressAndUploadImage(file);
+      if (url) {
+        await updateUnitOverride(unitId, {image: url});
+      }
+    } catch {
+      setFeedback(isAr ? 'تعذر تحديث صورة الوحدة.' : 'Could not update unit photo.');
+    } finally {
+      setUploadingUnitId(null);
+    }
+  }
+
+  async function updateUnitOverride(
+    id: string,
+    patch: {price?: number; status?: 'available' | 'reserved' | 'sold'; image?: string; deleted?: boolean}
+  ) {
+    if (!auth.token) return;
+    const res = await fetch(`/api/fleet-overrides/${id}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${auth.token}`,
+      },
+      body: JSON.stringify(patch),
+    });
+    if (res.status === 401) {
+      onLogout();
+      return;
+    }
+    if (res.ok) {
+      setFeedback(
+        patch.deleted
+          ? isAr
+            ? 'تم حذف الوحدة من المعرض.'
+            : 'Unit removed from showroom.'
+          : isAr
+            ? 'تم تحديث بيانات الوحدة.'
+            : 'Unit updated.'
+      );
+      await onRefreshFleet();
+    } else {
+      const errData = await res.json().catch(() => ({}));
+      setFeedback(errData.error || (isAr ? 'تعذر حفظ التعديل.' : 'Could not save update.'));
+    }
+  }
+
+  async function handleAddUnit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!auth.token || !newNameAr.trim()) return;
+    setSavingUnit(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/fleet-overrides', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${auth.token}`,
+        },
+        body: JSON.stringify({
+          nameAr: newNameAr.trim(),
+          nameEn: newNameAr.trim(),
+          category: newCategory,
+          year: Number(newYear),
+          price: Number(newPrice),
+          power: Number(newPower),
+          payload: Number(newPayload),
+          mileage: Number(newMileage),
+          image: newImageUrl.trim() || undefined,
+          stock: 1,
+        }),
+      });
+      if (res.status === 401) {
+        onLogout();
+        return;
+      }
+      if (res.ok) {
+        setNewNameAr('');
+        setNewImageUrl('');
+        setFeedback(isAr ? 'تمت إضافة الوحدة إلى المعرض.' : 'Unit added to showroom.');
+        await onRefreshFleet();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setFeedback(errData.error || (isAr ? 'تعذر إضافة الوحدة.' : 'Could not add unit.'));
+      }
+    } finally {
+      setSavingUnit(false);
+    }
+  }
+
+  async function handleClearAllUnits() {
+    if (!auth.token) return;
+    setFeedback(null);
+    const res = await fetch('/api/fleet-overrides/clear', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${auth.token}`,
+      },
+      body: JSON.stringify({ids: fleet.map((u) => u.id)}),
+    });
+    if (res.status === 401) {
+      onLogout();
+      return;
+    }
+    if (!res.ok) {
+      setFeedback(isAr ? 'تعذر حذف الوحدات.' : 'Could not clear units.');
+      return;
+    }
+    setConfirmClearAll(false);
+    setFeedback(isAr ? 'تم حذف جميع الوحدات الحالية.' : 'All current units removed.');
+    await onRefreshFleet();
+  }
+
+  async function handleChangeCredentials(e: React.FormEvent) {
+    e.preventDefault();
+    if (!auth.token) return;
+    setSecurityMsg(null);
+    const res = await fetch('/api/auth/change-credentials', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${auth.token}`,
+      },
+      body: JSON.stringify({
+        currentPassword,
+        newPhone: newPhone.trim(),
+        newPassword: newPassword || undefined,
+      }),
+    });
+    if (res.status === 401) {
+      onLogout();
+      return;
+    }
+    const data = await res.json();
+    if (!res.ok) {
+      setSecurityMsg(data.error || (isAr ? 'تعذر التحديث.' : 'Update failed.'));
+      return;
+    }
+    setCurrentPassword('');
+    setNewPassword('');
+    onCredentialsUpdated(data.token, data.ownerPhone);
+    setSecurityMsg(isAr ? 'تم تحديث بيانات دخول المالك بنجاح.' : 'Owner credentials updated.');
+  }
+
+  if (!open || !auth.authenticated) return null;
+
+  const activeInquiries = inquiries.filter((inq) => inq.status !== 'rejected');
+  const trashedInquiries = inquiries.filter((inq) => inq.status === 'rejected');
+
+  const getStatusLabel = (status: InquiryItem['status']) => {
+    switch (status) {
+      case 'confirmed':
+        return isAr ? 'مؤكد' : 'Confirmed';
+      case 'rejected':
+        return isAr ? 'مرفوض' : 'Rejected';
+      case 'contacted':
+        return isAr ? 'تم التواصل' : 'Contacted';
+      case 'booked':
+        return isAr ? 'محجوز للمعاينة' : 'Booked';
+      case 'closed':
+        return isAr ? 'مغلق' : 'Closed';
+      default:
+        return isAr ? 'جديد' : 'New';
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground-950/70 p-3 backdrop-blur-sm md:p-6">
+      <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-background-300 bg-background-50 shadow-2xl">
+        {/* Top bar */}
+        <div className="flex items-center justify-between gap-4 border-b border-background-200 bg-foreground-950 px-5 py-4 text-background-50">
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-600 text-white">
+              <ShieldCheck className="h-5 w-5" />
+            </span>
+            <div>
+              <h2 className="text-base font-bold">
+                {isAr ? 'لوحة تحكم المالك — الدنف جروب' : 'Owner Control Panel — Danf Group'}
+              </h2>
+              <p className="text-xs text-background-300 tabular-nums" dir="ltr">
+                {auth.ownerPhone}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onLogout}
+              className="flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-background-50/20 px-3 text-xs font-semibold text-background-100 hover:bg-background-50/10"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>{isAr ? 'خروج' : 'Sign Out'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-background-50/20 text-background-100 hover:bg-background-50/10"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Navigation Tabs */}
+        <div className="flex flex-wrap gap-2 border-b border-background-200 bg-background-100 px-5 py-3">
+          <button
+            type="button"
+            onClick={() => setTab('inquiries')}
+            className={`flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors ${
+              tab === 'inquiries'
+                ? 'bg-foreground-950 text-background-50'
+                : 'bg-background-50 text-foreground-700 hover:text-foreground-950'
+            }`}
+          >
+            <ClipboardList className="h-4 w-4" />
+            <span>
+              {isAr ? `طلبات العملاء (${activeInquiries.length})` : `Inquiries (${activeInquiries.length})`}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab('trash')}
+            className={`flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors ${
+              tab === 'trash'
+                ? 'bg-foreground-950 text-background-50'
+                : 'bg-background-50 text-foreground-700 hover:text-foreground-950'
+            }`}
+          >
+            <Trash2 className="h-4 w-4" />
+            <span>
+              {isAr ? `سلة المهملات (${trashedInquiries.length})` : `Trash (${trashedInquiries.length})`}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab('fleet')}
+            className={`flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors ${
+              tab === 'fleet'
+                ? 'bg-foreground-950 text-background-50'
+                : 'bg-background-50 text-foreground-700 hover:text-foreground-950'
+            }`}
+          >
+            <Truck className="h-4 w-4" />
+            <span>{isAr ? `إدارة الأسطول (${fleet.length})` : `Fleet (${fleet.length})`}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab('qr')}
+            className={`flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors ${
+              tab === 'qr'
+                ? 'bg-foreground-950 text-background-50'
+                : 'bg-background-50 text-foreground-700 hover:text-foreground-950'
+            }`}
+          >
+            <QrCode className="h-4 w-4" />
+            <span>{isAr ? 'كود QR للموقع' : 'Website QR'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab('security')}
+            className={`flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors ${
+              tab === 'security'
+                ? 'bg-foreground-950 text-background-50'
+                : 'bg-background-50 text-foreground-700 hover:text-foreground-950'
+            }`}
+          >
+            <KeyRound className="h-4 w-4" />
+            <span>{isAr ? 'بيانات دخول المالك' : 'Owner Access'}</span>
+          </button>
+        </div>
+
+        {/* Content Body */}
+        <div className="flex-1 overflow-y-auto p-5">
+          {feedback && (
+            <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-primary-500/40 bg-primary-50 px-4 py-2.5 text-xs font-semibold text-foreground-900">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-primary-600" />
+                <span>{feedback}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFeedback(null)}
+                aria-label={isAr ? 'إغلاق التنبيه' : 'Dismiss'}
+                className="cursor-pointer text-foreground-500 hover:text-foreground-900"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {tab === 'inquiries' && (
+            <div className="space-y-3">
+              {loadingInquiries ? (
+                <p className="py-10 text-center text-sm text-foreground-500">
+                  {isAr ? 'جاري تحميل الطلبات...' : 'Loading inquiries...'}
+                </p>
+              ) : activeInquiries.length === 0 ? (
+                <div className="rounded-xl border border-background-200 bg-background-100 p-8 text-center">
+                  <p className="text-sm font-bold text-foreground-800">
+                    {isAr ? 'لا توجد طلبات واردة حالياً' : 'No active inquiries'}
+                  </p>
+                  <p className="mt-1 text-xs text-foreground-500">
+                    {isAr
+                      ? 'أي عميل يملأ نموذج عرض السعر سيظهر طلبه هنا فوراً.'
+                      : 'Customer quote and inspection submissions appear here automatically.'}
+                  </p>
+                </div>
+              ) : (
+                activeInquiries.map((inq) => {
+                  const isConfirmed = inq.status === 'confirmed';
+                  return (
+                    <div
+                      key={inq.id}
+                      className="rounded-xl border border-background-200 bg-background-50 p-4"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-foreground-950">
+                            <span>{inq.name}</span>
+                            {inq.company && (
+                              <span className="text-xs font-medium text-foreground-500">· {inq.company}</span>
+                            )}
+                          </div>
+                          <span
+                            className={`rounded-md px-2.5 py-0.5 text-[11px] font-bold ${
+                              isConfirmed
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-background-200 text-foreground-800'
+                            }`}
+                          >
+                            {getStatusLabel(inq.status)}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-foreground-600">
+                          <a
+                            href={`tel:${inq.phone.replace(/[^\d+]/g, '')}`}
+                            className="inline-flex items-center gap-1 font-semibold text-primary-700 hover:underline tabular-nums"
+                            dir="ltr"
+                          >
+                            <Phone className="h-3.5 w-3.5" />
+                            {inq.phone}
+                          </a>
+                          <span>·</span>
+                          <span>
+                            {inq.requestType === 'purchase'
+                              ? isAr
+                                ? 'حجز شراء'
+                                : 'Reserve'
+                              : isAr
+                                ? 'معاينة'
+                                : 'Inspection'}
+                          </span>
+                          {inq.model && (
+                            <>
+                              <span>·</span>
+                              <span>{inq.model}</span>
+                            </>
+                          )}
+                        </div>
+                        {inq.message && (
+                          <p className="text-xs leading-relaxed text-foreground-600">{inq.message}</p>
+                        )}
+                      </div>
+
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-background-200 pt-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => updateInquiryStatus(inq.id, 'confirmed')}
+                            disabled={isConfirmed}
+                            className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-4 text-xs font-bold transition-colors ${
+                              isConfirmed
+                                ? 'bg-emerald-600 text-white opacity-85 cursor-default'
+                                : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                            }`}
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            <span>
+                              {isConfirmed ? (isAr ? 'تم التأكيد' : 'Confirmed') : isAr ? 'تأكيد' : 'Confirm'}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => updateInquiryStatus(inq.id, 'rejected')}
+                            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-accent-600/40 bg-background-50 px-4 text-xs font-bold text-accent-700 transition-colors hover:bg-accent-600/10"
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                            <span>{isAr ? 'رفض' : 'Reject'}</span>
+                          </button>
+                        </div>
+
+                        <select
+                          value={inq.status}
+                          onChange={(e) =>
+                            updateInquiryStatus(inq.id, e.target.value as InquiryItem['status'])
+                          }
+                          aria-label={isAr ? 'حالة الطلب' : 'Inquiry Status'}
+                          className="h-9 rounded-lg border border-background-300 bg-background-50 px-3 text-xs font-semibold text-foreground-900"
+                        >
+                          <option value="new">{isAr ? 'جديد' : 'New'}</option>
+                          <option value="confirmed">{isAr ? 'تم التأكيد' : 'Confirmed'}</option>
+                          <option value="contacted">{isAr ? 'تم التواصل' : 'Contacted'}</option>
+                          <option value="booked">{isAr ? 'محجوز للمعاينة' : 'Booked'}</option>
+                          <option value="closed">{isAr ? 'مغلق' : 'Closed'}</option>
+                        </select>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+
+          {tab === 'trash' && (
+            <div className="space-y-3">
+              {trashedInquiries.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-background-200 bg-background-100 px-4 py-2.5">
+                  <span className="text-xs font-bold text-foreground-700">
+                    {isAr
+                      ? `الطلبات المرفوضة في سلة المهملات (${trashedInquiries.length})`
+                      : `Rejected Inquiries (${trashedInquiries.length})`}
+                  </span>
+                  {!confirmEmptyTrash ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmEmptyTrash(true)}
+                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-accent-600/30 bg-background-50 px-3 text-xs font-bold text-accent-700 hover:bg-accent-600/10"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>{isAr ? 'إفراغ سلة المهملات' : 'Empty Trash'}</span>
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleEmptyTrash}
+                        className="h-8 cursor-pointer rounded-lg bg-accent-600 px-3 text-xs font-bold text-white"
+                      >
+                        {isAr ? 'تأكيد الإفراغ' : 'Confirm Empty'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmEmptyTrash(false)}
+                        className="h-8 cursor-pointer rounded-lg border border-background-300 bg-background-50 px-3 text-xs font-semibold text-foreground-700"
+                      >
+                        {isAr ? 'إلغاء' : 'Cancel'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {trashedInquiries.length === 0 ? (
+                <div className="rounded-xl border border-background-200 bg-background-100 p-8 text-center">
+                  <p className="text-sm font-bold text-foreground-800">
+                    {isAr ? 'سلة المهملات فارغة' : 'Trash is empty'}
+                  </p>
+                  <p className="mt-1 text-xs text-foreground-500">
+                    {isAr
+                      ? 'أي طلب تقوم برفضه سينتقل إلى هنا تلقائياً ويمكنك استعادته أو حذفه نهائياً.'
+                      : 'Rejected requests move here automatically so you can restore or delete them permanently.'}
+                  </p>
+                </div>
+              ) : (
+                trashedInquiries.map((inq) => (
+                  <div
+                    key={inq.id}
+                    className="rounded-xl border border-background-200 bg-background-50 p-4 opacity-90"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-foreground-950">
+                          <span>{inq.name}</span>
+                          {inq.company && (
+                            <span className="text-xs font-medium text-foreground-500">· {inq.company}</span>
+                          )}
+                        </div>
+                        <span className="rounded-md bg-accent-600/10 px-2.5 py-0.5 text-[11px] font-bold text-accent-700">
+                          {isAr ? 'مرفوض' : 'Rejected'}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-foreground-600">
+                        <a
+                          href={`tel:${inq.phone.replace(/[^\d+]/g, '')}`}
+                          className="inline-flex items-center gap-1 font-semibold text-primary-700 hover:underline tabular-nums"
+                          dir="ltr"
+                        >
+                          <Phone className="h-3.5 w-3.5" />
+                          {inq.phone}
+                        </a>
+                        <span>·</span>
+                        <span>
+                          {inq.requestType === 'purchase'
+                            ? isAr
+                              ? 'حجز شراء'
+                              : 'Reserve'
+                            : isAr
+                              ? 'معاينة'
+                              : 'Inspection'}
+                        </span>
+                        {inq.model && (
+                          <>
+                            <span>·</span>
+                            <span>{inq.model}</span>
+                          </>
+                        )}
+                      </div>
+                      {inq.message && (
+                        <p className="text-xs leading-relaxed text-foreground-600">{inq.message}</p>
+                      )}
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-background-200 pt-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateInquiryStatus(
+                            inq.id,
+                            'new',
+                            isAr ? 'تمت استعادة الطلب إلى قائمة الطلبات.' : 'Request restored to inquiries.'
+                          )
+                        }
+                        className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-foreground-950 px-4 text-xs font-bold text-background-50 hover:bg-foreground-800"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>{isAr ? 'استعادة للطلبات' : 'Restore'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => deleteInquiryPermanently(inq.id)}
+                        className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-accent-600/40 bg-background-50 px-4 text-xs font-bold text-accent-700 hover:bg-accent-600/10"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>{isAr ? 'حذف نهائي' : 'Delete Forever'}</span>
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {tab === 'fleet' && (
+            <div className="space-y-6">
+              {/* Quick add unit form */}
+              <form
+                onSubmit={handleAddUnit}
+                className="rounded-xl border border-background-200 bg-background-100 p-4"
+              >
+                <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-foreground-950">
+                  <Plus className="h-4 w-4 text-primary-600" />
+                  <span>{isAr ? 'إضافة وحدة جديدة للمعرض' : 'Add New Showroom Unit'}</span>
+                </h3>
+
+                {/* Vehicle Photo Upload / URL */}
+                <div className="mb-4 rounded-xl border border-dashed border-background-300 bg-background-50 p-3.5">
+                  <label className="mb-2 block text-xs font-bold text-foreground-800">
+                    {isAr ? 'صورة العربية / الوحدة' : 'Vehicle Photo'}
+                  </label>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <label className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-foreground-950 px-4 text-xs font-bold text-background-50 transition-colors hover:bg-foreground-800 shrink-0">
+                      <ImagePlus className="h-4 w-4 text-primary-400" />
+                      <span>
+                        {uploadingNewImage
+                          ? isAr
+                            ? 'جاري رفع الصورة...'
+                            : 'Uploading...'
+                          : isAr
+                            ? 'اختر صورة من الموبايل أو الجهاز'
+                            : 'Upload Photo'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/*"
+                        onChange={handleNewImageFile}
+                        disabled={uploadingNewImage}
+                        className="sr-only"
+                      />
+                    </label>
+
+                    <input
+                      type="url"
+                      dir="ltr"
+                      value={newImageUrl}
+                      onChange={(e) => setNewImageUrl(e.target.value)}
+                      placeholder={isAr ? 'أو الصق رابط صورة (https://...)' : 'Or paste image URL (https://...)'}
+                      className="h-10 flex-1 rounded-lg border border-background-300 bg-background-50 px-3 text-xs text-foreground-950 placeholder:text-foreground-400"
+                    />
+                  </div>
+
+                  {newImageUrl && (
+                    <div className="mt-3 flex items-center gap-3">
+                      <img
+                        src={newImageUrl}
+                        alt={isAr ? 'معاينة صورة العربية' : 'Preview'}
+                        referrerPolicy="no-referrer"
+                        className="h-16 w-24 rounded-lg border border-background-300 object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setNewImageUrl('')}
+                        className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-background-300 px-2.5 text-xs font-semibold text-accent-700 hover:bg-accent-600/10"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        <span>{isAr ? 'إزالة الصورة' : 'Remove'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-[11px] font-semibold text-foreground-600">
+                      {isAr ? 'اسم الوحدة' : 'Unit Name'}
+                    </label>
+                    <input
+                      type="text"
+                      value={newNameAr}
+                      onChange={(e) => setNewNameAr(e.target.value)}
+                      placeholder={isAr ? 'مثال: سناد خلفي 2644' : 'Unit title'}
+                      required
+                      className="h-10 w-full rounded-lg border border-background-300 bg-background-50 px-3 text-xs text-foreground-950"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-foreground-600">
+                      {isAr ? 'النوع' : 'Category'}
+                    </label>
+                    <select
+                      value={newCategory}
+                      onChange={(e) => setNewCategory(e.target.value as CategoryId)}
+                      className="h-10 w-full rounded-lg border border-background-300 bg-background-50 px-3 text-xs text-foreground-950"
+                    >
+                      <option value="rear">{isAr ? 'سناد خلفي' : 'Rear Tipper'}</option>
+                      <option value="side">{isAr ? 'سناد جانبي' : 'Side Tipper'}</option>
+                      <option value="lowbed">{isAr ? 'لوبد' : 'Lowbed'}</option>
+                      <option value="curtain">{isAr ? 'مقطورة ستائر' : 'Curtain Trailer'}</option>
+                      <option value="tractor">{isAr ? 'رأس تريلا' : 'Tractor Unit'}</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-foreground-600">
+                      {isAr ? 'سنة الصنع' : 'Model Year'}
+                    </label>
+                    <input
+                      type="number"
+                      value={newYear}
+                      onChange={(e) => setNewYear(e.target.value)}
+                      required
+                      className="h-10 w-full rounded-lg border border-background-300 bg-background-50 px-3 text-xs text-foreground-950 tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-foreground-600">
+                      {isAr ? 'السعر (ج.م)' : 'Price (EGP)'}
+                    </label>
+                    <input
+                      type="number"
+                      value={newPrice}
+                      onChange={(e) => setNewPrice(e.target.value)}
+                      required
+                      className="h-10 w-full rounded-lg border border-background-300 bg-background-50 px-3 text-xs text-foreground-950 tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-foreground-600">
+                      {isAr ? 'القدرة (حصان)' : 'Power (HP)'}
+                    </label>
+                    <input
+                      type="number"
+                      value={newPower}
+                      onChange={(e) => setNewPower(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-background-300 bg-background-50 px-3 text-xs text-foreground-950 tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-foreground-600">
+                      {isAr ? 'الحمولة (طن)' : 'Payload (Ton)'}
+                    </label>
+                    <input
+                      type="number"
+                      value={newPayload}
+                      onChange={(e) => setNewPayload(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-background-300 bg-background-50 px-3 text-xs text-foreground-950 tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-foreground-600">
+                      {isAr ? 'العداد (كم)' : 'Mileage (km)'}
+                    </label>
+                    <input
+                      type="number"
+                      value={newMileage}
+                      onChange={(e) => setNewMileage(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-background-300 bg-background-50 px-3 text-xs text-foreground-950 tabular-nums"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={savingUnit || uploadingNewImage}
+                  className="mt-4 inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-primary-600 px-5 text-xs font-bold text-white hover:bg-primary-700 disabled:opacity-60"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>{savingUnit ? (isAr ? 'جاري الإضافة...' : 'Saving...') : isAr ? 'إضافة للمعرض' : 'Add Unit'}</span>
+                </button>
+              </form>
+
+              {/* Existing fleet quick editor */}
+              <div className="space-y-3">
+                {fleet.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-background-200 bg-background-100 px-4 py-2.5">
+                    <span className="text-xs font-bold text-foreground-700">
+                      {isAr ? `الوحدات المعروضة حالياً (${fleet.length})` : `Listed Units (${fleet.length})`}
+                    </span>
+                    {!confirmClearAll ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearAll(true)}
+                        className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-accent-600/30 bg-background-50 px-3 text-xs font-bold text-accent-700 hover:bg-accent-600/10"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>{isAr ? 'حذف كل العربيات الحالية' : 'Clear All Units'}</span>
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleClearAllUnits}
+                          className="h-8 cursor-pointer rounded-lg bg-accent-600 px-3 text-xs font-bold text-background-50"
+                        >
+                          {isAr ? 'تأكيد الحذف' : 'Confirm Clear'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearAll(false)}
+                          className="h-8 cursor-pointer rounded-lg border border-background-300 bg-background-50 px-3 text-xs font-semibold text-foreground-700"
+                        >
+                          {isAr ? 'إلغاء' : 'Cancel'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {fleet.map((unit) => {
+                  const editedPrice = priceEdits[unit.id] ?? String(unit.price);
+                  return (
+                    <div
+                      key={unit.id}
+                      className="flex flex-col justify-between gap-3 rounded-xl border border-background-200 bg-background-50 p-3.5 md:flex-row md:items-center"
+                    >
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={unit.image}
+                          alt={isAr ? unit.nameAr : unit.nameEn}
+                          referrerPolicy="no-referrer"
+                          className="h-14 w-20 shrink-0 rounded-lg border border-background-200 object-cover"
+                        />
+                        <div>
+                          <p className="text-sm font-bold text-foreground-950">
+                            {isAr ? unit.nameAr : unit.nameEn}
+                          </p>
+                          <p className="text-xs text-foreground-500 tabular-nums">
+                            {unit.year} · {unit.mileage.toLocaleString('en-US')} km
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-background-300 bg-background-100 px-3 text-xs font-semibold text-foreground-800 hover:border-foreground-950">
+                          <Camera className="h-3.5 w-3.5 text-primary-600" />
+                          <span>
+                            {uploadingUnitId === unit.id
+                              ? isAr
+                                ? 'جاري الرفع...'
+                                : 'Uploading...'
+                              : isAr
+                                ? 'تغيير الصورة'
+                                : 'Photo'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,image/*"
+                            onChange={(e) => handleExistingUnitImage(unit.id, e)}
+                            disabled={uploadingUnitId === unit.id}
+                            className="sr-only"
+                          />
+                        </label>
+
+                        <input
+                          type="number"
+                          value={editedPrice}
+                          onChange={(e) =>
+                            setPriceEdits((prev) => ({...prev, [unit.id]: e.target.value}))
+                          }
+                          className="h-9 w-28 rounded-lg border border-background-300 bg-background-50 px-2.5 text-xs font-semibold text-foreground-950 tabular-nums"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateUnitOverride(unit.id, {price: Number(editedPrice) || unit.price})
+                          }
+                          className="h-9 cursor-pointer rounded-lg bg-foreground-950 px-3 text-xs font-semibold text-background-50 hover:bg-foreground-800"
+                        >
+                          {isAr ? 'حفظ السعر' : 'Save Price'}
+                        </button>
+                        <select
+                          value={unit.status}
+                          onChange={(e) =>
+                            updateUnitOverride(unit.id, {
+                              status: e.target.value as 'available' | 'reserved' | 'sold',
+                            })
+                          }
+                          className="h-9 rounded-lg border border-background-300 bg-background-50 px-2.5 text-xs font-semibold text-foreground-900"
+                        >
+                          <option value="available">{isAr ? 'متاح' : 'Available'}</option>
+                          <option value="reserved">{isAr ? 'محجوز' : 'Reserved'}</option>
+                          <option value="sold">{isAr ? 'تم البيع' : 'Sold'}</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => updateUnitOverride(unit.id, {deleted: true})}
+                          title={isAr ? 'حذف الوحدة' : 'Delete unit'}
+                          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-background-300 text-accent-700 hover:bg-accent-600/10"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {tab === 'qr' && (
+            <div className="mx-auto max-w-lg">
+              <QrCodePanel lang={lang} editable />
+            </div>
+          )}
+
+          {tab === 'security' && (
+            <div className="max-w-lg space-y-4">
+              <div className="rounded-xl border border-background-200 bg-background-100 p-4">
+                <p className="text-xs font-semibold text-foreground-600">
+                  {isAr ? 'طريقة الدخول الحالية' : 'Active Authentication'}
+                </p>
+                <p className="mt-1 text-sm font-bold text-foreground-950">
+                  {isAr ? 'رقم التليفون وكلمة المرور' : 'Phone Number & Password'}
+                </p>
+              </div>
+
+              {auth.source === 'claimed' && (
+                <form
+                  onSubmit={handleChangeCredentials}
+                  className="space-y-3 rounded-xl border border-background-200 bg-background-50 p-4"
+                >
+                  <h3 className="text-sm font-bold text-foreground-950">
+                    {isAr ? 'تحديث رقم الموبايل أو كلمة المرور' : 'Update Owner Phone or Password'}
+                  </h3>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-foreground-700">
+                      {isAr ? 'كلمة المرور الحالية' : 'Current Password'}
+                    </label>
+                    <input
+                      type="password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      required
+                      className="h-10 w-full rounded-lg border border-background-300 bg-background-50 px-3 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-foreground-700">
+                      {isAr ? 'رقم الموبايل الجديد' : 'New Phone Number'}
+                    </label>
+                    <input
+                      type="tel"
+                      dir="ltr"
+                      value={newPhone}
+                      onChange={(e) => setNewPhone(e.target.value)}
+                      required
+                      className="h-10 w-full rounded-lg border border-background-300 bg-background-50 px-3 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-foreground-700">
+                      {isAr ? 'كلمة المرور الجديدة (اتركها فارغة للإبقاء عليها)' : 'New Password (optional)'}
+                    </label>
+                    <input
+                      type="password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-background-300 bg-background-50 px-3 text-sm"
+                    />
+                  </div>
+                  {securityMsg && <p className="text-xs font-semibold text-primary-700">{securityMsg}</p>}
+                  <button
+                    type="submit"
+                    className="h-10 cursor-pointer rounded-lg bg-foreground-950 px-5 text-xs font-bold text-background-50 hover:bg-foreground-800"
+                  >
+                    {isAr ? 'حفظ التعديلات' : 'Update Credentials'}
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
