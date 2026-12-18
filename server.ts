@@ -4,7 +4,6 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 import express from 'express';
 import type {NextFunction, Request, Response} from 'express';
-import nodemailer from 'nodemailer';
 import QRCode from 'qrcode';
 
 dotenv.config();
@@ -15,6 +14,7 @@ const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
 const OWNER_AUTH_FILE = path.resolve(DATA_DIR, 'owner-auth.json');
 const INQUIRIES_FILE = path.resolve(DATA_DIR, 'inquiries.json');
 const FLEET_OVERRIDES_FILE = path.resolve(DATA_DIR, 'fleet-overrides.json');
+const FLEET_SEED_FILE = path.resolve(ROOT_DIR, 'src', 'data', 'fleet-overrides.seed.json');
 
 const SESSION_SECRET = process.env.SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
@@ -25,6 +25,7 @@ interface StoredOwnerAuth {
   salt: string;
   passwordHash: string;
   claimedAt: string;
+  tokenVersion?: number;
 }
 
 export interface StoredInquiry {
@@ -62,6 +63,8 @@ export interface FleetOverride {
 interface TokenPayload {
   role: 'owner';
   phone: string;
+  jti: string;
+  ver: number;
   exp: number;
 }
 
@@ -78,6 +81,29 @@ function ensureDataDir(): void {
   }
 }
 
+function isPrivateOrLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    host === 'localhost' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return true;
+  }
+  if (/^127\./.test(host) || /^10\./.test(host) || /^169\.254\./.test(host)) {
+    return true;
+  }
+  if (/^192\.168\./.test(host)) return true;
+  const match172 = /^172\.(\d+)\./.exec(host);
+  if (match172) {
+    const secondOctet = Number(match172[1]);
+    if (secondOctet >= 16 && secondOctet <= 31) return true;
+  }
+  return false;
+}
+
 function isValidImageUrl(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   const trimmed = value.trim();
@@ -86,7 +112,7 @@ function isValidImageUrl(value: unknown): value is string {
   if (/^\/src\/assets\/images\/[a-zA-Z0-9_.-]+\.(jpg|png|webp)$/.test(trimmed)) return true;
   try {
     const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:';
+    return parsed.protocol === 'https:' && !isPrivateOrLoopbackHost(parsed.hostname);
   } catch {
     return false;
   }
@@ -126,12 +152,53 @@ function writeJsonAtomic(filePath: string, data: unknown): void {
   fs.renameSync(tmpPath, filePath);
 }
 
+function readFleetOverrides(): FleetOverride[] {
+  if (fs.existsSync(FLEET_OVERRIDES_FILE)) {
+    return readJsonSafe<FleetOverride[]>(FLEET_OVERRIDES_FILE, []);
+  }
+  return readJsonSafe<FleetOverride[]>(FLEET_SEED_FILE, []);
+}
+
+function saveFleetOverrides(overrides: FleetOverride[]): void {
+  writeJsonAtomic(FLEET_OVERRIDES_FILE, overrides);
+  if (fs.existsSync(path.dirname(FLEET_SEED_FILE))) {
+    try {
+      const tmpPath = `${FLEET_SEED_FILE}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(overrides, null, 2) + '\n', {encoding: 'utf8'});
+      fs.renameSync(tmpPath, FLEET_SEED_FILE);
+    } catch {
+      // Read-only production container; runtime .data file remains authoritative
+    }
+  }
+}
+
+function cleanupUnusedUploadImage(imagePath: string | undefined, remainingOverrides: FleetOverride[]): void {
+  if (!imagePath || !/^\/uploads\/[a-f0-9]{16,40}\.(jpg|png|webp)$/.test(imagePath)) return;
+  const stillUsed = remainingOverrides.some((o) => !o.deleted && o.image === imagePath);
+  if (stillUsed) return;
+  const filename = path.basename(imagePath);
+  const resolved = path.resolve(UPLOADS_DIR, filename);
+  if (resolved.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(resolved)) {
+    try {
+      fs.unlinkSync(resolved);
+    } catch {
+      // ignore cleanup error
+    }
+  }
+}
+
+function sanitizeText(raw: unknown, maxLen: number, preserveNewlines = false): string {
+  if (typeof raw !== 'string') return '';
+  const pattern = preserveNewlines ? /[\u0000-\u0009\u000B-\u001F\u007F]/g : /[\u0000-\u001F\u007F]/g;
+  return raw.replace(pattern, ' ').trim().slice(0, maxLen);
+}
+
 /**
  * Normalizes Egyptian and international phone numbers so variations like
  * "+20 10 900 50 505", "00201090050505", and "01090050505" match reliably.
  */
 function normalizePhone(raw: string): string {
-  const digits = raw.replace(/[^\d+]/g, '').replace(/^\+/, '');
+  const digits = raw.slice(0, 40).replace(/[^\d+]/g, '').replace(/^\+/, '');
   if (!digits) return '';
   if (digits.startsWith('0020') && digits.length >= 13) {
     return `0${digits.slice(4)}`;
@@ -209,51 +276,31 @@ function getOwnerIdentity(): {
   return null;
 }
 
-function getWhatsAppConfig(): {
-  accessToken: string;
-  phoneNumberId: string;
-  templateName: string;
-  templateLang: string;
-} | null {
-  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim() || '';
-  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || '';
-  if (!accessToken || !/^\d{6,25}$/.test(phoneNumberId)) {
-    return null;
+const revokedTokens = new Map<string, number>();
+
+function getCurrentTokenVersion(): number {
+  const claimed = readJsonSafe<StoredOwnerAuth | null>(OWNER_AUTH_FILE, null);
+  return typeof claimed?.tokenVersion === 'number' ? claimed.tokenVersion : 1;
+}
+
+function revokeTokenJti(jti: string, exp: number): void {
+  const now = Date.now();
+  if (revokedTokens.size > 1000) {
+    for (const [key, expiresAt] of revokedTokens.entries()) {
+      if (expiresAt <= now) revokedTokens.delete(key);
+    }
   }
-  return {
-    accessToken,
-    phoneNumberId,
-    templateName: process.env.WHATSAPP_OTP_TEMPLATE?.trim() || '',
-    templateLang: process.env.WHATSAPP_OTP_LANG?.trim() || 'ar',
+  revokedTokens.set(jti, exp);
+}
+
+function issueOwnerToken(phone: string): string {
+  const payload: TokenPayload = {
+    role: 'owner',
+    phone,
+    jti: crypto.randomBytes(12).toString('hex'),
+    ver: getCurrentTokenVersion(),
+    exp: Date.now() + TOKEN_TTL_MS,
   };
-}
-
-function toWhatsAppRecipientDigits(normalizedPhone: string): string {
-  // Egyptian mobile numbers like 01xxxxxxxxx -> 201xxxxxxxxx for Meta Cloud API
-  if (/^01\d{9}$/.test(normalizedPhone)) {
-    return `2${normalizedPhone}`;
-  }
-  return normalizedPhone.replace(/[^\d]/g, '');
-}
-
-function getGmailConfig(): {user: string; appPassword: string; recipient: string} | null {
-  const user = process.env.GMAIL_USER?.trim() || '';
-  const appPassword = (process.env.GMAIL_APP_PASSWORD?.trim() || '').replace(/\s+/g, '');
-  const recipient = process.env.GMAIL_TO?.trim() || user;
-  if (!user || !appPassword || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user)) {
-    return null;
-  }
-  return {user, appPassword, recipient};
-}
-
-function maskEmail(email: string): string {
-  const [local, domain] = email.split('@');
-  if (!local || !domain) return email;
-  const visible = local.slice(0, Math.min(2, local.length));
-  return `${visible}***@${domain}`;
-}
-
-function signToken(payload: TokenPayload): string {
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
   return `${encoded}.${sig}`;
@@ -272,7 +319,24 @@ function verifyToken(token: string): TokenPayload | null {
   }
   try {
     const decoded = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as TokenPayload;
-    if (decoded.role !== 'owner' || typeof decoded.exp !== 'number' || decoded.exp < Date.now()) {
+    if (
+      !decoded ||
+      typeof decoded !== 'object' ||
+      decoded.role !== 'owner' ||
+      typeof decoded.phone !== 'string' ||
+      !decoded.phone ||
+      typeof decoded.jti !== 'string' ||
+      !decoded.jti ||
+      typeof decoded.ver !== 'number' ||
+      decoded.ver !== getCurrentTokenVersion() ||
+      typeof decoded.exp !== 'number' ||
+      !Number.isFinite(decoded.exp) ||
+      decoded.exp <= Date.now()
+    ) {
+      return null;
+    }
+    const revokedExp = revokedTokens.get(decoded.jti);
+    if (revokedExp && revokedExp > Date.now()) {
       return null;
     }
     return decoded;
@@ -302,201 +366,67 @@ function requireOwner(req: AuthedRequest, res: Response, next: NextFunction): vo
   next();
 }
 
-// Simple in-memory rate limiter for auth endpoints
-const authAttempts = new Map<string, {count: number; resetAt: number}>();
-function checkAuthRateLimit(ip: string): boolean {
-  const now = Date.now();
-  const record = authAttempts.get(ip);
-  if (!record || record.resetAt < now) {
-    authAttempts.set(ip, {count: 1, resetAt: now + 10 * 60 * 1000});
-    return true;
-  }
-  if (record.count >= 12) {
-    return false;
-  }
-  record.count += 1;
-  return true;
-}
-
-interface PendingOtp {
-  challengeId: string;
-  channel: 'gmail' | 'whatsapp';
-  destination: string;
-  salt: string;
-  codeHash: string;
-  phoneNormalized: string;
-  phoneDisplay: string;
-  source: 'env' | 'claimed';
-  expiresAt: number;
-  lastSentAt: number;
-  attemptsLeft: number;
-}
-let pendingOwnerOtp: PendingOtp | null = null;
-
-async function dispatchGmailOtp(
-  gmailConfig: NonNullable<ReturnType<typeof getGmailConfig>>,
-  owner: NonNullable<ReturnType<typeof getOwnerIdentity>>,
-  challengeId: string
-): Promise<{ok: true; destination: string} | {ok: false; status: number; error: string}> {
-  const now = Date.now();
-  if (pendingOwnerOtp && now - pendingOwnerOtp.lastSentAt < 60 * 1000) {
-    return {
-      ok: false,
-      status: 429,
-      error: 'تم إرسال كود بالفعل. انتظر دقيقة قبل إعادة الإرسال.',
-    };
-  }
-
-  const otp = String(crypto.randomInt(100000, 1000000));
-  const salt = crypto.randomBytes(16).toString('hex');
-  const codeHash = hashPasswordScrypt(otp, salt);
-  const maskedDestination = maskEmail(gmailConfig.recipient);
-
-  pendingOwnerOtp = {
-    challengeId,
-    channel: 'gmail',
-    destination: maskedDestination,
-    salt,
-    codeHash,
-    phoneNormalized: owner.phoneNormalized,
-    phoneDisplay: owner.phoneDisplay,
-    source: owner.source,
-    expiresAt: now + 5 * 60 * 1000,
-    lastSentAt: now,
-    attemptsLeft: 5,
-  };
-
-  try {
-    const transporter = nodemailer.createTransport({
-      service: 'gmail',
-      auth: {
-        user: gmailConfig.user,
-        pass: gmailConfig.appPassword,
-      },
-    });
-
-    await transporter.sendMail({
-      from: `"الدنف جروب — لوحة المالك" <${gmailConfig.user}>`,
-      to: gmailConfig.recipient,
-      subject: `كود تأكيد دخول المالك (${otp}) — الدنف جروب`,
-      text: `كود تأكيد دخول المالك إلى صفحة التعديل في موقع الدنف جروب هو: ${otp}\nالكود متغير وصالح لمرة واحدة فقط لمدة 5 دقائق.`,
-      html: `
-        <div dir="rtl" style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background: #ffffff; color: #0f172a;">
-          <h2 style="margin: 0 0 12px; font-size: 18px;">كود تأكيد دخول المالك — الدنف جروب</h2>
-          <p style="margin: 0 0 16px; font-size: 14px; color: #475569;">استخدم الكود التالي لإكمال تسجيل الدخول والانتقال إلى صفحة التعديل:</p>
-          <div style="margin: 0 0 16px; padding: 14px; text-align: center; background: #f1f5f9; border-radius: 8px; font-size: 28px; font-weight: bold; letter-spacing: 8px; color: #1d4ed8;">
-            ${otp}
-          </div>
-          <p style="margin: 0; font-size: 12px; color: #64748b;">هذا الكود صالح لمرة واحدة فقط لمدة 5 دقائق. إذا لم تطلب الدخول، تجاهل هذه الرسالة.</p>
-        </div>
-      `,
-    });
-
-    return {ok: true, destination: maskedDestination};
-  } catch {
-    pendingOwnerOtp = null;
-    return {
-      ok: false,
-      status: 502,
-      error: 'تعذر إرسال كود التأكيد إلى جيميل. تأكد من صحة GMAIL_USER و GMAIL_APP_PASSWORD في Secrets.',
-    };
-  }
-}
-
-async function dispatchWhatsAppOtp(
-  waConfig: NonNullable<ReturnType<typeof getWhatsAppConfig>>,
-  owner: NonNullable<ReturnType<typeof getOwnerIdentity>>,
-  challengeId: string
-): Promise<{ok: true} | {ok: false; status: number; error: string}> {
-  const now = Date.now();
-  if (pendingOwnerOtp && now - pendingOwnerOtp.lastSentAt < 60 * 1000) {
-    return {
-      ok: false,
-      status: 429,
-      error: 'تم إرسال كود بالفعل. انتظر دقيقة قبل إعادة الإرسال.',
-    };
-  }
-
-  const otp = String(crypto.randomInt(100000, 1000000));
-  const salt = crypto.randomBytes(16).toString('hex');
-  const codeHash = hashPasswordScrypt(otp, salt);
-
-  pendingOwnerOtp = {
-    challengeId,
-    channel: 'whatsapp',
-    destination: owner.phoneDisplay,
-    salt,
-    codeHash,
-    phoneNormalized: owner.phoneNormalized,
-    phoneDisplay: owner.phoneDisplay,
-    source: owner.source,
-    expiresAt: now + 5 * 60 * 1000,
-    lastSentAt: now,
-    attemptsLeft: 5,
-  };
-
-  const recipient = toWhatsAppRecipientDigits(owner.phoneNormalized);
-  const graphUrl = `https://graph.facebook.com/v21.0/${encodeURIComponent(waConfig.phoneNumberId)}/messages`;
-  const payload = waConfig.templateName
-    ? {
-        messaging_product: 'whatsapp',
-        to: recipient,
-        type: 'template',
-        template: {
-          name: waConfig.templateName,
-          language: {code: waConfig.templateLang},
-          components: [
-            {
-              type: 'body',
-              parameters: [{type: 'text', text: otp}],
-            },
-          ],
-        },
+// Bounded-memory per-IP rate limiter
+function createRateLimiter(maxRequests: number, windowMs: number) {
+  const store = new Map<string, {count: number; resetAt: number}>();
+  return function allow(ip: string): boolean {
+    const now = Date.now();
+    if (store.size > 5000) {
+      for (const [key, entry] of store.entries()) {
+        if (entry.resetAt < now) store.delete(key);
       }
-    : {
-        messaging_product: 'whatsapp',
-        to: recipient,
-        type: 'text',
-        text: {
-          body: `كود تأكيد دخول المالك — الدنف جروب: ${otp}\nالكود صالح لمدة 5 دقائق.`,
-        },
-      };
-
-  try {
-    const waRes = await fetch(graphUrl, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${waConfig.accessToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
-    });
-
-    if (!waRes.ok) {
-      pendingOwnerOtp = null;
-      return {
-        ok: false,
-        status: 502,
-        error: 'تعذر إرسال رسالة واتساب عبر Meta Cloud API. تأكد من صحة بيانات الربط وقالب الرسالة.',
-      };
     }
-
-    return {ok: true};
-  } catch {
-    pendingOwnerOtp = null;
-    return {
-      ok: false,
-      status: 502,
-      error: 'تعذر الاتصال بخادم واتساب لإرسال الكود.',
-    };
-  }
+    const record = store.get(ip);
+    if (!record || record.resetAt < now) {
+      store.set(ip, {count: 1, resetAt: now + windowMs});
+      return true;
+    }
+    if (record.count >= maxRequests) {
+      return false;
+    }
+    record.count += 1;
+    return true;
+  };
 }
+
+const checkAuthRateLimit = createRateLimiter(12, 10 * 60 * 1000);
+const checkInquiryRateLimit = createRateLimiter(8, 15 * 60 * 1000);
+const checkMapsRateLimit = createRateLimiter(45, 60 * 1000);
 
 async function startServer() {
   const app = express();
-  app.set('trust proxy', true);
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
   app.set('etag', false);
-  app.use(express.json({limit: '4mb'}));
+
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    const isHttps = req.secure || forwardedProto === 'https';
+
+    if (
+      process.env.NODE_ENV === 'production' &&
+      forwardedProto === 'http' &&
+      !isPrivateOrLoopbackHost(req.hostname || '')
+    ) {
+      const safeHost = String(req.headers.host || '').replace(/[^\w.:-]/g, '');
+      if (safeHost) {
+        res.redirect(301, `https://${safeHost}${req.originalUrl}`);
+        return;
+      }
+    }
+
+    if (isHttps) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+
+  // Upload endpoint accepts up to 4MB base64 payload; all other JSON routes strictly cap at 100KB
+  app.use('/api/upload-image', express.json({limit: '4mb'}));
+  app.use(express.json({limit: '100kb'}));
 
   app.use('/api', (req: Request, res: Response, next: NextFunction) => {
     if (req.path !== '/qr.png' && req.path !== '/showroom-photo') {
@@ -512,12 +442,12 @@ async function startServer() {
   });
 
   app.get('/api/qr.png', async (req: Request, res: Response) => {
-    const raw = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    const raw = typeof req.query.url === 'string' ? req.query.url.trim().slice(0, 500) : '';
     let target = 'https://eldanafgroup.ai.studio';
     if (raw) {
       try {
         const parsed = new URL(raw);
-        if (parsed.protocol === 'https:') {
+        if (parsed.protocol === 'https:' && !isPrivateOrLoopbackHost(parsed.hostname)) {
           target = parsed.toString();
         }
       } catch {
@@ -544,16 +474,11 @@ async function startServer() {
 
   app.get('/api/auth/status', (req: Request, res: Response) => {
     const config = getAuthConfiguration();
-    const gmailConfigured = Boolean(getGmailConfig());
-    const whatsappConfigured = Boolean(getWhatsAppConfig());
     const token = extractBearerToken(req);
     const payload = token ? verifyToken(token) : null;
     res.json({
       configured: config.configured,
-      source: config.source,
-      gmailOtpEnabled: gmailConfigured,
-      whatsappOtpEnabled: whatsappConfigured,
-      otpChannel: gmailConfigured ? 'gmail' : whatsappConfigured ? 'whatsapp' : null,
+      source: payload ? config.source : 'none',
       authenticated: Boolean(payload),
       ownerPhone: payload?.phone ?? null,
     });
@@ -563,6 +488,7 @@ async function startServer() {
   app.post('/api/auth/claim', (req: Request, res: Response) => {
     const clientIp = req.ip || 'unknown';
     if (!checkAuthRateLimit(clientIp)) {
+      res.setHeader('Retry-After', '600');
       res.status(429).json({error: 'تم تجاوز عدد المحاولات المسموح به. انتظر قليلاً.'});
       return;
     }
@@ -577,7 +503,7 @@ async function startServer() {
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     const normalized = normalizePhone(rawPhone);
 
-    if (normalized.length < 8 || normalized.length > 16) {
+    if (rawPhone.length > 32 || normalized.length < 8 || normalized.length > 16) {
       res.status(400).json({error: 'يرجى إدخال رقم موبايل صحيح (8 إلى 15 رقماً).'});
       return;
     }
@@ -594,15 +520,12 @@ async function startServer() {
       salt,
       passwordHash,
       claimedAt: new Date().toISOString(),
+      tokenVersion: 1,
     };
 
     writeJsonAtomic(OWNER_AUTH_FILE, record);
 
-    const token = signToken({
-      role: 'owner',
-      phone: rawPhone,
-      exp: Date.now() + TOKEN_TTL_MS,
-    });
+    const token = issueOwnerToken(rawPhone);
 
     res.status(201).json({
       token,
@@ -614,12 +537,17 @@ async function startServer() {
   app.post('/api/auth/login', async (req: Request, res: Response) => {
     const clientIp = req.ip || 'unknown';
     if (!checkAuthRateLimit(clientIp)) {
+      res.setHeader('Retry-After', '600');
       res.status(429).json({error: 'تم تجاوز عدد محاولات الدخول. حاول بعد عدة دقائق.'});
       return;
     }
 
     const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (rawPhone.length > 32 || password.length > 128) {
+      res.status(400).json({error: 'بيانات الدخول غير صالحة.'});
+      return;
+    }
     const normalized = normalizePhone(rawPhone);
 
     if (!normalized || !password) {
@@ -662,131 +590,25 @@ async function startServer() {
       };
     }
 
-    const token = signToken({
-      role: 'owner',
-      phone: verifiedOwner.phoneDisplay,
-      exp: Date.now() + TOKEN_TTL_MS,
-    });
+    const token = issueOwnerToken(verifiedOwner.phoneDisplay);
     res.json({token, ownerPhone: verifiedOwner.phoneDisplay, source: verifiedOwner.source});
   });
 
-  async function handleResendOtp(req: Request, res: Response) {
-    const clientIp = req.ip || 'unknown';
-    if (!checkAuthRateLimit(clientIp)) {
-      res.status(429).json({error: 'تم تجاوز عدد المحاولات المسموح به. حاول بعد عدة دقائق.'});
-      return;
+  app.post('/api/auth/logout', requireOwner, (req: AuthedRequest, res: Response) => {
+    if (req.owner?.jti && req.owner?.exp) {
+      revokeTokenJti(req.owner.jti, req.owner.exp);
     }
-
-    const challengeId = typeof req.body?.challengeId === 'string' ? req.body.challengeId.trim() : '';
-    const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
-    const normalized = normalizePhone(rawPhone);
-
-    if (
-      !challengeId ||
-      !normalized ||
-      !pendingOwnerOtp ||
-      Date.now() > pendingOwnerOtp.expiresAt ||
-      !safeEqualText(challengeId, pendingOwnerOtp.challengeId) ||
-      !safeEqualText(normalized, pendingOwnerOtp.phoneNormalized)
-    ) {
-      res.status(401).json({error: 'انتهت جلسة التحقق. أدخل كلمة المرور مرة أخرى.'});
-      return;
-    }
-
-    const ownerObj = {
-      phoneNormalized: pendingOwnerOtp.phoneNormalized,
-      phoneDisplay: pendingOwnerOtp.phoneDisplay,
-      source: pendingOwnerOtp.source,
-    };
-
-    if (pendingOwnerOtp.channel === 'gmail') {
-      const gmailConfig = getGmailConfig();
-      if (!gmailConfig) {
-        res.status(503).json({error: 'خدمة جيميل غير مفعلة.'});
-        return;
-      }
-      const sent = await dispatchGmailOtp(gmailConfig, ownerObj, challengeId);
-      if (!sent.ok) {
-        res.status(sent.status).json({error: sent.error});
-        return;
-      }
-      res.json({ok: true, expiresInSeconds: 300});
-      return;
-    }
-
-    const waConfig = getWhatsAppConfig();
-    if (!waConfig) {
-      res.status(503).json({error: 'خدمة كود واتساب غير مفعلة بعد.'});
-      return;
-    }
-    const sent = await dispatchWhatsAppOtp(waConfig, ownerObj, challengeId);
-    if (!sent.ok) {
-      res.status(sent.status).json({error: sent.error});
-      return;
-    }
-    res.json({ok: true, expiresInSeconds: 300});
-  }
-
-  function handleVerifyOtp(req: Request, res: Response) {
-    const clientIp = req.ip || 'unknown';
-    if (!checkAuthRateLimit(clientIp)) {
-      res.status(429).json({error: 'تم تجاوز عدد المحاولات. حاول بعد عدة دقائق.'});
-      return;
-    }
-
-    const challengeId = typeof req.body?.challengeId === 'string' ? req.body.challengeId.trim() : '';
-    const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
-    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
-    const normalized = normalizePhone(rawPhone);
-
-    if (!challengeId || !normalized || !/^\d{6}$/.test(code)) {
-      res.status(400).json({error: 'أدخل كود التأكيد المكون من 6 أرقام.'});
-      return;
-    }
-
-    if (!pendingOwnerOtp || Date.now() > pendingOwnerOtp.expiresAt) {
-      pendingOwnerOtp = null;
-      res.status(401).json({error: 'انتهت صلاحية كود التأكيد. أدخل كلمة المرور لطلب كود جديد.'});
-      return;
-    }
-
-    if (
-      !safeEqualText(challengeId, pendingOwnerOtp.challengeId) ||
-      !safeEqualText(normalized, pendingOwnerOtp.phoneNormalized)
-    ) {
-      res.status(401).json({error: 'جلسة التحقق غير صالحة.'});
-      return;
-    }
-
-    const valid = verifyPasswordScrypt(code, pendingOwnerOtp.salt, pendingOwnerOtp.codeHash);
-    if (!valid) {
-      pendingOwnerOtp.attemptsLeft -= 1;
-      if (pendingOwnerOtp.attemptsLeft <= 0) {
-        pendingOwnerOtp = null;
-        res.status(401).json({error: 'تم استنفاد المحاولات. أدخل كلمة المرور لطلب كود جديد.'});
-        return;
-      }
-      res.status(401).json({error: 'كود التأكيد غير صحيح.'});
-      return;
-    }
-
-    const {phoneDisplay, source} = pendingOwnerOtp;
-    pendingOwnerOtp = null;
-
-    const token = signToken({
-      role: 'owner',
-      phone: phoneDisplay,
-      exp: Date.now() + TOKEN_TTL_MS,
-    });
-    res.json({token, ownerPhone: phoneDisplay, source});
-  }
-
-  app.post('/api/auth/otp/resend', handleResendOtp);
-  app.post('/api/auth/otp/verify', handleVerifyOtp);
-  app.post('/api/auth/whatsapp/resend-otp', handleResendOtp);
-  app.post('/api/auth/whatsapp/verify-otp', handleVerifyOtp);
+    res.json({ok: true});
+  });
 
   app.post('/api/auth/change-credentials', requireOwner, (req: AuthedRequest, res: Response) => {
+    const clientIp = req.ip || 'unknown';
+    if (!checkAuthRateLimit(clientIp)) {
+      res.setHeader('Retry-After', '600');
+      res.status(429).json({error: 'تم تجاوز عدد المحاولات المسموح به. انتظر قليلاً.'});
+      return;
+    }
+
     if (getEnvCredentials()) {
       res.status(400).json({
         error: 'بيانات الدخول مُدارة عبر إعدادات البيئة (Secrets) ولا يمكن تعديلها من هنا.',
@@ -804,7 +626,12 @@ async function startServer() {
     const newPhone = typeof req.body?.newPhone === 'string' ? req.body.newPhone.trim() : claimed.phoneDisplay;
     const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
 
-    if (!verifyPasswordScrypt(currentPassword, claimed.salt, claimed.passwordHash)) {
+    if (
+      !currentPassword ||
+      currentPassword.length > 128 ||
+      newPhone.length > 32 ||
+      !verifyPasswordScrypt(currentPassword, claimed.salt, claimed.passwordHash)
+    ) {
       res.status(401).json({error: 'كلمة المرور الحالية غير صحيحة.'});
       return;
     }
@@ -822,40 +649,46 @@ async function startServer() {
     const salt = newPassword ? crypto.randomBytes(16).toString('hex') : claimed.salt;
     const passwordHash = newPassword ? hashPasswordScrypt(newPassword, salt) : claimed.passwordHash;
 
+    const nextVersion = (typeof claimed.tokenVersion === 'number' ? claimed.tokenVersion : 1) + 1;
     const updated: StoredOwnerAuth = {
       phoneNormalized: normalized,
       phoneDisplay: newPhone,
       salt,
       passwordHash,
       claimedAt: claimed.claimedAt,
+      tokenVersion: nextVersion,
     };
 
     writeJsonAtomic(OWNER_AUTH_FILE, updated);
-    const token = signToken({
-      role: 'owner',
-      phone: newPhone,
-      exp: Date.now() + TOKEN_TTL_MS,
-    });
+    const token = issueOwnerToken(newPhone);
 
     res.json({ok: true, ownerPhone: newPhone, token});
   });
 
   // Public: submit customer quote / inspection inquiry
   app.post('/api/inquiries', (req: Request, res: Response) => {
-    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
-    const company = typeof req.body?.company === 'string' ? req.body.company.trim().slice(0, 120) : '';
-    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().slice(0, 120) : '';
-    const model = typeof req.body?.model === 'string' ? req.body.model.trim().slice(0, 160) : '';
+    const clientIp = req.ip || 'unknown';
+    if (!checkInquiryRateLimit(clientIp)) {
+      res.setHeader('Retry-After', '900');
+      res.status(429).json({error: 'تم إرسال عدد كبير من الطلبات. يرجى الانتظار بضع دقائق.'});
+      return;
+    }
+
+    const name = sanitizeText(req.body?.name, 120);
+    const company = sanitizeText(req.body?.company, 120);
+    const phone = sanitizeText(req.body?.phone, 32);
+    const email = sanitizeText(req.body?.email, 120);
+    const model = sanitizeText(req.body?.model, 160);
     const requestType = req.body?.requestType === 'purchase' ? 'purchase' : 'inspection';
-    const preferredDate = typeof req.body?.preferredDate === 'string' ? req.body.preferredDate.trim().slice(0, 40) : '';
-    const message = typeof req.body?.message === 'string' ? req.body.message.trim().slice(0, 500) : '';
+    const preferredDate = sanitizeText(req.body?.preferredDate, 40);
+    const message = sanitizeText(req.body?.message, 500, true);
 
     if (name.length < 2 || name.length > 120) {
       res.status(400).json({error: 'يرجى إدخال الاسم بالكامل.'});
       return;
     }
-    if (normalizePhone(phone).length < 8) {
+    const normalizedPhone = normalizePhone(phone);
+    if (normalizedPhone.length < 8 || normalizedPhone.length > 16) {
       res.status(400).json({error: 'يرجى إدخال رقم موبايل صحيح.'});
       return;
     }
@@ -867,7 +700,7 @@ async function startServer() {
       res.status(400).json({error: 'يرجى اختيار الوحدة المطلوبة.'});
       return;
     }
-    if (!preferredDate) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(preferredDate)) {
       res.status(400).json({error: 'يرجى تحديد اليوم المناسب للمعاينة أو الشراء.'});
       return;
     }
@@ -908,6 +741,10 @@ async function startServer() {
 
   app.patch('/api/inquiries/:id', requireOwner, (req: AuthedRequest, res: Response) => {
     const id = String(req.params.id || '').trim();
+    if (!/^inq_[a-f0-9]{8,24}$/.test(id)) {
+      res.status(400).json({error: 'معرّف الطلب غير صالح.'});
+      return;
+    }
     const status = req.body?.status;
     if (!['new', 'confirmed', 'rejected', 'contacted', 'booked', 'closed'].includes(status)) {
       res.status(400).json({error: 'حالة غير صالحة.'});
@@ -933,6 +770,10 @@ async function startServer() {
 
   app.delete('/api/inquiries/:id', requireOwner, (req: AuthedRequest, res: Response) => {
     const id = String(req.params.id || '').trim();
+    if (!/^inq_[a-f0-9]{8,24}$/.test(id)) {
+      res.status(400).json({error: 'معرّف الطلب غير صالح.'});
+      return;
+    }
     const list = readJsonSafe<StoredInquiry[]>(INQUIRIES_FILE, []);
     const nextList = list.filter((item) => item.id !== id);
     if (nextList.length === list.length) {
@@ -995,7 +836,7 @@ async function startServer() {
 
   // Public: fleet overrides & custom units
   app.get('/api/fleet-overrides', (_req: Request, res: Response) => {
-    const overrides = readJsonSafe<FleetOverride[]>(FLEET_OVERRIDES_FILE, []);
+    const overrides = readFleetOverrides();
     res.json({overrides});
   });
 
@@ -1007,25 +848,37 @@ async function startServer() {
     const category = allowedCategories.includes(req.body?.category) ? req.body.category : 'rear';
     const year = Number(req.body?.year);
     const price = Number(req.body?.price);
-    const power = Number(req.body?.power) || 400;
-    const payload = Number(req.body?.payload) || 0;
-    const mileage = Number(req.body?.mileage) || 0;
-    const stock = Math.max(0, Number(req.body?.stock) || 1);
+    const rawPower = Number(req.body?.power);
+    const rawPayload = Number(req.body?.payload);
+    const rawMileage = Number(req.body?.mileage);
+    const rawStock = Number(req.body?.stock);
+    const power = Number.isFinite(rawPower) && rawPower >= 0 ? Math.min(5000, Math.round(rawPower)) : 400;
+    const payload = Number.isFinite(rawPayload) && rawPayload >= 0 ? Math.min(1000, Math.round(rawPayload)) : 0;
+    const mileage = Number.isFinite(rawMileage) && rawMileage >= 0 ? Math.min(10_000_000, Math.round(rawMileage)) : 0;
+    const stock = Number.isFinite(rawStock) && rawStock >= 0 ? Math.min(1000, Math.round(rawStock)) : 1;
     const image = isValidImageUrl(req.body?.image) ? req.body.image.trim() : undefined;
 
-    if (!nameAr || !Number.isFinite(year) || year < 1995 || year > 2030 || !Number.isFinite(price) || price <= 0) {
+    if (
+      !nameAr ||
+      !Number.isFinite(year) ||
+      year < 1995 ||
+      year > 2035 ||
+      !Number.isFinite(price) ||
+      price <= 0 ||
+      price > 1_000_000_000
+    ) {
       res.status(400).json({error: 'يرجى إدخال اسم الوحدة وسنة الصنع والسعر بشكل صحيح.'});
       return;
     }
 
-    const overrides = readJsonSafe<FleetOverride[]>(FLEET_OVERRIDES_FILE, []);
+    const overrides = readFleetOverrides();
     const item: FleetOverride = {
       id: `unit-${crypto.randomBytes(4).toString('hex')}`,
       nameAr,
       nameEn,
       category,
-      year,
-      price,
+      year: Math.round(year),
+      price: Math.round(price),
       power,
       payload,
       mileage,
@@ -1036,57 +889,126 @@ async function startServer() {
       updatedAt: new Date().toISOString(),
     };
     overrides.unshift(item);
-    writeJsonAtomic(FLEET_OVERRIDES_FILE, overrides);
+    saveFleetOverrides(overrides);
     res.status(201).json({ok: true, override: item});
   });
 
   app.patch('/api/fleet-overrides/:id', requireOwner, (req: AuthedRequest, res: Response) => {
     const id = String(req.params.id || '').trim();
-    if (!id) {
-      res.status(400).json({error: 'معرّف الوحدة مطلوب.'});
+    if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) {
+      res.status(400).json({error: 'معرّف الوحدة غير صالح.'});
       return;
     }
 
-    const overrides = readJsonSafe<FleetOverride[]>(FLEET_OVERRIDES_FILE, []);
+    let overrides = readFleetOverrides();
     let entry = overrides.find((item) => item.id === id);
+
+    if (req.body?.deleted === true) {
+      const removedImage = entry?.image;
+      const now = new Date().toISOString();
+      if (entry?.isCustom || id.startsWith('unit-')) {
+        overrides = overrides.filter((item) => item.id !== id);
+        cleanupUnusedUploadImage(removedImage, overrides);
+        saveFleetOverrides(overrides);
+        res.json({ok: true, override: {id, deleted: true, updatedAt: now}});
+        return;
+      }
+
+      const tombstone: FleetOverride = {id, deleted: true, updatedAt: now};
+      overrides = overrides.filter((item) => item.id !== id);
+      overrides.push(tombstone);
+      cleanupUnusedUploadImage(removedImage, overrides);
+      saveFleetOverrides(overrides);
+      res.json({ok: true, override: tombstone});
+      return;
+    }
+
     if (!entry) {
       entry = {id, updatedAt: new Date().toISOString()};
       overrides.push(entry);
     }
 
-    if (typeof req.body?.price === 'number' && req.body.price > 0) entry.price = req.body.price;
-    if (typeof req.body?.stock === 'number' && req.body.stock >= 0) entry.stock = req.body.stock;
-    if (typeof req.body?.year === 'number' && req.body.year >= 1995) entry.year = req.body.year;
-    if (typeof req.body?.mileage === 'number' && req.body.mileage >= 0) entry.mileage = req.body.mileage;
+    if (
+      typeof req.body?.price === 'number' &&
+      Number.isFinite(req.body.price) &&
+      req.body.price > 0 &&
+      req.body.price <= 1_000_000_000
+    ) {
+      entry.price = Math.round(req.body.price);
+    }
+    if (
+      typeof req.body?.stock === 'number' &&
+      Number.isFinite(req.body.stock) &&
+      req.body.stock >= 0 &&
+      req.body.stock <= 1000
+    ) {
+      entry.stock = Math.round(req.body.stock);
+    }
+    if (
+      typeof req.body?.year === 'number' &&
+      Number.isFinite(req.body.year) &&
+      req.body.year >= 1995 &&
+      req.body.year <= 2035
+    ) {
+      entry.year = Math.round(req.body.year);
+    }
+    if (
+      typeof req.body?.mileage === 'number' &&
+      Number.isFinite(req.body.mileage) &&
+      req.body.mileage >= 0 &&
+      req.body.mileage <= 10_000_000
+    ) {
+      entry.mileage = Math.round(req.body.mileage);
+    }
     if (['available', 'reserved', 'sold'].includes(req.body?.status)) entry.status = req.body.status;
     if (isValidImageUrl(req.body?.image)) entry.image = req.body.image.trim();
     if (typeof req.body?.deleted === 'boolean') entry.deleted = req.body.deleted;
     entry.updatedAt = new Date().toISOString();
 
-    writeJsonAtomic(FLEET_OVERRIDES_FILE, overrides);
+    saveFleetOverrides(overrides);
     res.json({ok: true, override: entry});
   });
 
   app.post('/api/fleet-overrides/clear', requireOwner, (req: AuthedRequest, res: Response) => {
-    const rawIds: unknown[] = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const rawIds: unknown[] = Array.isArray(req.body?.ids) ? req.body.ids.slice(0, 200) : [];
     const ids = rawIds
-      .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      .filter((id): id is string => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(id.trim()))
       .map((id) => id.trim());
 
-    const overrides = readJsonSafe<FleetOverride[]>(FLEET_OVERRIDES_FILE, []);
+    const prevOverrides = readFleetOverrides();
     const now = new Date().toISOString();
+    const idSet = new Set(ids);
 
-    for (const id of ids) {
-      const existing = overrides.find((item) => item.id === id);
-      if (existing) {
-        existing.deleted = true;
-        existing.updatedAt = now;
+    // Keep prior tombstones for base units, purge deleted custom units cleanly
+    const nextOverrides: FleetOverride[] = [];
+    const seen = new Set<string>();
+    const removedImages: Array<string | undefined> = [];
+
+    for (const item of prevOverrides) {
+      if (idSet.has(item.id) || item.deleted) {
+        removedImages.push(item.image);
+        if (item.isCustom || item.id.startsWith('unit-')) {
+          continue;
+        }
+        nextOverrides.push({id: item.id, deleted: true, updatedAt: now});
+        seen.add(item.id);
       } else {
-        overrides.push({id, deleted: true, updatedAt: now});
+        nextOverrides.push(item);
+        seen.add(item.id);
       }
     }
 
-    writeJsonAtomic(FLEET_OVERRIDES_FILE, overrides);
+    for (const id of ids) {
+      if (seen.has(id) || id.startsWith('unit-')) continue;
+      nextOverrides.push({id, deleted: true, updatedAt: now});
+      seen.add(id);
+    }
+
+    for (const img of removedImages) {
+      cleanupUnusedUploadImage(img, nextOverrides);
+    }
+
+    saveFleetOverrides(nextOverrides);
     res.json({ok: true});
   });
 
@@ -1206,6 +1128,15 @@ async function startServer() {
   }
 
   app.get('/api/showroom-gallery', async (req: Request, res: Response) => {
+    if (!checkMapsRateLimit(req.ip || 'unknown')) {
+      res.status(429).json({
+        errorCode: 'RATE_LIMITED',
+        quotaExceeded: false,
+        error: 'Too many gallery requests.',
+      });
+      return;
+    }
+
     const langParam = req.query.lang === 'en' ? 'en' : 'ar';
 
     if (Date.now() < mapsQuotaCooldownUntil) {
@@ -1334,6 +1265,11 @@ async function startServer() {
   });
 
   app.get('/api/showroom-photo', async (req: Request, res: Response) => {
+    if (!checkMapsRateLimit(req.ip || 'unknown')) {
+      res.status(429).json({errorCode: 'RATE_LIMITED', quotaExceeded: false});
+      return;
+    }
+
     const rawName = typeof req.query.name === 'string' ? req.query.name.trim() : '';
     if (!/^places\/[A-Za-z0-9_-]+\/photos\/[A-Za-z0-9_-]+$/.test(rawName)) {
       res.status(400).json({error: 'Invalid photo resource name.'});
@@ -1394,6 +1330,53 @@ async function startServer() {
     } catch {
       res.status(502).json({error: 'Failed to retrieve showroom photo.'});
     }
+  });
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof SyntaxError && 'body' in err) {
+      res.status(400).json({error: 'صيغة البيانات المرسلة غير صالحة.'});
+      return;
+    }
+    res.status(500).json({error: 'حدث خطأ داخلي في الخادم.'});
+  });
+
+  // Never serve private workspace data, dotfiles, server source, or internal docs over HTTP
+  const BLOCKED_WORKSPACE_PREFIXES = ['/.data', '/.env', '/.git', '/.aistudio'];
+  const BLOCKED_WORKSPACE_EXACT = new Set([
+    '/server.ts',
+    '/firestore.rules',
+    '/draft_firestore.rules',
+    '/firestore.rules.test.ts',
+    '/firebase-blueprint.json',
+    '/package.json',
+    '/package-lock.json',
+    '/bun.lock',
+    '/tsconfig.json',
+    '/vite.config.ts',
+    '/eslint.config.js',
+    '/metadata.json',
+    '/security_spec.md',
+    '/walkthrough.md',
+  ]);
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    let decodedPath = req.path;
+    try {
+      decodedPath = decodeURIComponent(req.path);
+    } catch {
+      res.status(400).end();
+      return;
+    }
+    const normalizedPath = path.posix.normalize(decodedPath).toLowerCase();
+    if (
+      BLOCKED_WORKSPACE_PREFIXES.some(
+        (prefix) => normalizedPath === prefix || normalizedPath.startsWith(`${prefix}/`) || normalizedPath.startsWith(`${prefix}.`)
+      ) ||
+      BLOCKED_WORKSPACE_EXACT.has(normalizedPath)
+    ) {
+      res.status(404).end();
+      return;
+    }
+    next();
   });
 
   if (process.env.NODE_ENV !== 'production') {

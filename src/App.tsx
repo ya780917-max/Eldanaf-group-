@@ -1,43 +1,39 @@
 import {useCallback, useEffect, useState} from 'react';
 import {X} from 'lucide-react';
-import {BASE_FLEET, CATEGORY_IMAGES, type CategoryId, type TruckUnit} from './data/fleet';
+import {
+  BASE_FLEET,
+  SEED_FLEET_OVERRIDES,
+  mergeFleetWithOverrides,
+  type CategoryId,
+  type ServerFleetOverride,
+  type TruckUnit,
+} from './data/fleet';
 import {TRANSLATIONS, type Lang} from './data/i18n';
 import {Header} from './components/Header';
 import {OwnerAuthForm, type AuthState} from './components/OwnerAuthForm';
 import {OwnerDashboard} from './components/OwnerDashboard';
 import {QrCodeModal} from './components/QrCodeModal';
-import {ShowroomGallerySection} from './components/ShowroomGallerySection';
+import {
+  ShowroomGallerySection,
+  fetchShowroomGalleryOnce,
+} from './components/ShowroomGallerySection';
 import {
   CategoriesSection,
   FleetSection,
+  FloatingContactDock,
   FooterSection,
   HeroSection,
   QuoteSection,
   ServicesAndWhySections,
 } from './components/StorefrontSections';
 
-interface ServerFleetOverride {
-  id: string;
-  nameAr?: string;
-  nameEn?: string;
-  category?: CategoryId;
-  year?: number;
-  price?: number;
-  power?: number;
-  payload?: number;
-  mileage?: number;
-  stock?: number;
-  status?: 'available' | 'reserved' | 'sold';
-  image?: string;
-  isCustom?: boolean;
-  deleted?: boolean;
-}
-
 export default function App() {
   const [lang, setLang] = useState<Lang>('ar');
   const [selectedCategory, setSelectedCategory] = useState<CategoryId | 'all'>('all');
   const [preselectedModel, setPreselectedModel] = useState('');
-  const [fleet, setFleet] = useState<TruckUnit[]>(BASE_FLEET);
+  const [fleet, setFleet] = useState<TruckUnit[]>(() =>
+    mergeFleetWithOverrides(BASE_FLEET, SEED_FLEET_OVERRIDES)
+  );
 
   // Token held strictly in React memory (never persisted in localStorage/sessionStorage)
   const [auth, setAuth] = useState<AuthState>({
@@ -52,6 +48,7 @@ export default function App() {
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [heroPhotoUrl, setHeroPhotoUrl] = useState<string | null>(null);
 
   const t = useCallback((key: string) => TRANSLATIONS[lang][key] ?? key, [lang]);
 
@@ -71,58 +68,12 @@ export default function App() {
       const res = await fetch('/api/fleet-overrides', {cache: 'no-store'});
       if (!res.ok) return;
       const data = await res.json();
-      const overrides: ServerFleetOverride[] = Array.isArray(data.overrides) ? data.overrides : [];
-      const overrideMap = new Map(overrides.map((o) => [o.id, o]));
-
-      const mergedBase = BASE_FLEET.filter((u) => !overrideMap.get(u.id)?.deleted).map((unit) => {
-        const ov = overrideMap.get(unit.id);
-        if (!ov) return unit;
-        return {
-          ...unit,
-          price: ov.price ?? unit.price,
-          stock: ov.stock ?? unit.stock,
-          year: ov.year ?? unit.year,
-          mileage: ov.mileage ?? unit.mileage,
-          status: ov.status ?? unit.status,
-          image: ov.image ?? unit.image,
-        };
-      });
-
-      const customUnits: TruckUnit[] = overrides
-        .filter((o) => o.isCustom && !o.deleted)
-        .map((o) => {
-          const cat: CategoryId = o.category ?? 'rear';
-          return {
-            id: o.id,
-            nameAr: o.nameAr || 'وحدة معرض الدنف جروب',
-            nameEn: o.nameEn || o.nameAr || 'Danf Group Unit',
-            descAr: 'وحدة مضافة حديثاً ومفحوصة في ورشة المعرض بالمنصورة.',
-            descEn: 'Recently added showroom unit inspected in our Mansoura workshop.',
-            category: cat,
-            year: o.year || 2021,
-            price: o.price || 2000000,
-            power: o.power || 400,
-            payload: o.payload || 0,
-            mileage: o.mileage || 0,
-            stock: o.stock ?? 1,
-            status: o.status || 'available',
-            engine: 'OM 501 LA · 12.0L',
-            gearbox: '12 Speed Automatic',
-            fuelTank: 400,
-            axles: '6×4',
-            cabin: 'Megaspace',
-            emission: 'Euro 3',
-            warranty: 6,
-            featuresAr: ['فحص ورشة كامل', 'ملف صيانة موثق'],
-            featuresEn: ['Full workshop check', 'Documented history'],
-            image: o.image || CATEGORY_IMAGES[cat],
-            isCustom: true,
-          };
-        });
-
-      setFleet([...customUnits, ...mergedBase]);
+      const overrides: ServerFleetOverride[] = Array.isArray(data.overrides)
+        ? data.overrides
+        : SEED_FLEET_OVERRIDES;
+      setFleet(mergeFleetWithOverrides(BASE_FLEET, overrides));
     } catch {
-      // Keep base catalog if offline
+      // Keep current fleet state if offline
     }
   }, []);
 
@@ -144,7 +95,12 @@ export default function App() {
   useEffect(() => {
     void loadAuthStatus();
     void loadFleet();
-  }, [loadAuthStatus, loadFleet]);
+    void fetchShowroomGalleryOnce(lang).then((data) => {
+      if (data.photos.length > 0 && data.photos[0].thumbnailUrl) {
+        setHeroPhotoUrl(data.photos[0].thumbnailUrl);
+      }
+    });
+  }, [loadAuthStatus, loadFleet, lang]);
 
   function handleAuthSuccess(token: string, ownerPhone: string, source: 'env' | 'claimed') {
     setAuth({
@@ -159,6 +115,12 @@ export default function App() {
   }
 
   function handleLogout() {
+    if (auth.token) {
+      void fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${auth.token}`},
+      }).catch(() => {});
+    }
     setAuth((prev) => ({
       ...prev,
       authenticated: false,
@@ -220,7 +182,7 @@ export default function App() {
       />
 
       <main>
-        <HeroSection lang={lang} t={t} />
+        <HeroSection lang={lang} t={t} heroPhotoUrl={heroPhotoUrl} />
         <CategoriesSection
           lang={lang}
           t={t}
@@ -246,6 +208,8 @@ export default function App() {
         onOpenDashboard={() => setDashboardOpen(true)}
         onOpenQr={() => setQrModalOpen(true)}
       />
+
+      <FloatingContactDock lang={lang} t={t} />
 
       {/* Desktop / Modal Owner Login */}
       {authModalOpen && (

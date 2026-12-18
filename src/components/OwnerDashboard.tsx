@@ -75,6 +75,7 @@ export function OwnerDashboard({
   const [newImageUrl, setNewImageUrl] = useState('');
   const [uploadingNewImage, setUploadingNewImage] = useState(false);
   const [uploadingUnitId, setUploadingUnitId] = useState<string | null>(null);
+  const [deletingUnitId, setDeletingUnitId] = useState<string | null>(null);
   const [savingUnit, setSavingUnit] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
 
@@ -266,32 +267,37 @@ export function OwnerDashboard({
     patch: {price?: number; status?: 'available' | 'reserved' | 'sold'; image?: string; deleted?: boolean}
   ) {
     if (!auth.token) return;
-    const res = await fetch(`/api/fleet-overrides/${id}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${auth.token}`,
-      },
-      body: JSON.stringify(patch),
-    });
-    if (res.status === 401) {
-      onLogout();
-      return;
-    }
-    if (res.ok) {
-      setFeedback(
-        patch.deleted
-          ? isAr
-            ? 'تم حذف الوحدة من المعرض.'
-            : 'Unit removed from showroom.'
-          : isAr
-            ? 'تم تحديث بيانات الوحدة.'
-            : 'Unit updated.'
-      );
-      await onRefreshFleet();
-    } else {
-      const errData = await res.json().catch(() => ({}));
-      setFeedback(errData.error || (isAr ? 'تعذر حفظ التعديل.' : 'Could not save update.'));
+    if (patch.deleted) setDeletingUnitId(id);
+    try {
+      const res = await fetch(`/api/fleet-overrides/${id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${auth.token}`,
+        },
+        body: JSON.stringify(patch),
+      });
+      if (res.status === 401) {
+        onLogout();
+        return;
+      }
+      if (res.ok) {
+        setFeedback(
+          patch.deleted
+            ? isAr
+              ? 'تم حذف الوحدة نهائياً من المعرض.'
+              : 'Unit permanently removed from showroom.'
+            : isAr
+              ? 'تم تحديث بيانات الوحدة.'
+              : 'Unit updated.'
+        );
+        await onRefreshFleet();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setFeedback(errData.error || (isAr ? 'تعذر حفظ التعديل.' : 'Could not save update.'));
+      }
+    } finally {
+      if (patch.deleted) setDeletingUnitId(null);
     }
   }
 
@@ -840,7 +846,8 @@ export function OwnerDashboard({
                     </label>
 
                     <input
-                      type="url"
+                      type="text"
+                      inputMode="url"
                       dir="ltr"
                       value={newImageUrl}
                       onChange={(e) => setNewImageUrl(e.target.value)}
@@ -1087,9 +1094,10 @@ export function OwnerDashboard({
                         </select>
                         <button
                           type="button"
+                          disabled={deletingUnitId === unit.id}
                           onClick={() => updateUnitOverride(unit.id, {deleted: true})}
-                          title={isAr ? 'حذف الوحدة' : 'Delete unit'}
-                          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-background-300 text-accent-700 hover:bg-accent-600/10"
+                          title={isAr ? 'حذف الوحدة نهائياً' : 'Delete unit permanently'}
+                          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-background-300 text-accent-700 hover:bg-accent-600/10 disabled:opacity-50"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>

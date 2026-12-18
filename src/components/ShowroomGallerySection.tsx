@@ -17,12 +17,12 @@ import type {Lang} from '../data/i18n';
 const FALLBACK_MAPS_URL =
   'https://www.google.com/maps/search/?api=1&query=ALDANAF%20GROUP%20Mansoura%20Dakahlia%20Egypt';
 
-interface PhotoAttribution {
+export interface PhotoAttribution {
   displayName: string;
   uri: string | null;
 }
 
-interface GalleryPhoto {
+export interface GalleryPhoto {
   id: string;
   widthPx: number;
   heightPx: number;
@@ -33,7 +33,7 @@ interface GalleryPhoto {
   isFallback?: boolean;
 }
 
-interface GalleryPlace {
+export interface GalleryPlace {
   id: string;
   name: string;
   address: string;
@@ -44,7 +44,7 @@ interface GalleryPlace {
   directionsUri: string | null;
 }
 
-interface ShowroomGalleryResponse {
+export interface ShowroomGalleryResponse {
   place: GalleryPlace | null;
   photos: GalleryPhoto[];
   quotaExceeded?: boolean;
@@ -54,7 +54,7 @@ interface ShowroomGalleryResponse {
 // Single-flight promise prevents React double-mount from burning extra Places API quota
 let cachedGalleryRequest: Promise<ShowroomGalleryResponse> | null = null;
 
-async function fetchShowroomGalleryOnce(lang: Lang): Promise<ShowroomGalleryResponse> {
+export async function fetchShowroomGalleryOnce(lang: Lang): Promise<ShowroomGalleryResponse> {
   if (!cachedGalleryRequest) {
     cachedGalleryRequest = (async () => {
       const res = await fetch(`/api/showroom-gallery?lang=${lang}`, {cache: 'no-store'});

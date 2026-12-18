@@ -29,9 +29,9 @@ interface HeaderProps {
 const NAV_LINKS = [
   {href: '#hero', key: 'nav.home'},
   {href: '#fleet', key: 'nav.fleet'},
+  {href: '#gallery', key: 'nav.gallery'},
   {href: '#categories', key: 'nav.categories'},
   {href: '#services', key: 'nav.services'},
-  {href: '#why', key: 'nav.why'},
   {href: '#quote', key: 'nav.contact'},
 ];
 
@@ -68,12 +68,12 @@ export function Header({
         </a>
 
         {/* Zone 2: Desktop Navigation */}
-        <nav className="hidden items-center gap-7 lg:flex">
+        <nav className="hidden items-center gap-6 lg:flex">
           {NAV_LINKS.map((link) => (
             <a
               key={link.href}
               href={link.href}
-              className="relative py-1 whitespace-nowrap shrink-0 text-sm font-semibold text-foreground-600 transition-colors hover:text-primary-600"
+              className="relative py-1 whitespace-nowrap shrink-0 text-sm font-semibold text-foreground-700 transition-colors hover:text-primary-600 after:absolute after:inset-x-0 after:-bottom-0.5 after:h-0.5 after:scale-x-0 after:bg-primary-600 after:transition-transform hover:after:scale-x-100"
             >
               {t(link.key)}
             </a>

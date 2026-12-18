@@ -1,3 +1,5 @@
+import SEED_OVERRIDES_RAW from './fleet-overrides.seed.json';
+
 export type CategoryId = 'rear' | 'side' | 'lowbed' | 'curtain' | 'tractor';
 
 export interface TruckUnit {
@@ -28,6 +30,27 @@ export interface TruckUnit {
   isCustom?: boolean;
 }
 
+export interface ServerFleetOverride {
+  id: string;
+  nameAr?: string;
+  nameEn?: string;
+  category?: CategoryId;
+  year?: number;
+  price?: number;
+  power?: number;
+  payload?: number;
+  mileage?: number;
+  stock?: number;
+  status?: 'available' | 'reserved' | 'sold';
+  image?: string;
+  isCustom?: boolean;
+  deleted?: boolean;
+}
+
+export const SEED_FLEET_OVERRIDES: ServerFleetOverride[] = Array.isArray(SEED_OVERRIDES_RAW)
+  ? (SEED_OVERRIDES_RAW as ServerFleetOverride[])
+  : [];
+
 export const HERO_IMAGE = '/src/assets/images/hero_truck_yard_1797360341055.jpg';
 
 export const CATEGORY_IMAGES: Record<CategoryId, string> = {
@@ -37,6 +60,63 @@ export const CATEGORY_IMAGES: Record<CategoryId, string> = {
   curtain: '/src/assets/images/cat_curtain_trailer_1797360344530.jpg',
   tractor: '/src/assets/images/cat_tractor_head_1797360344494.jpg',
 };
+
+export function mergeFleetWithOverrides(
+  baseFleet: TruckUnit[],
+  overrides: ServerFleetOverride[]
+): TruckUnit[] {
+  const overrideMap = new Map(overrides.map((o) => [o.id, o]));
+
+  const mergedBase = baseFleet
+    .filter((u) => !overrideMap.get(u.id)?.deleted)
+    .map((unit) => {
+      const ov = overrideMap.get(unit.id);
+      if (!ov) return unit;
+      return {
+        ...unit,
+        price: ov.price ?? unit.price,
+        stock: ov.stock ?? unit.stock,
+        year: ov.year ?? unit.year,
+        mileage: ov.mileage ?? unit.mileage,
+        status: ov.status ?? unit.status,
+        image: ov.image ?? unit.image,
+      };
+    });
+
+  const customUnits: TruckUnit[] = overrides
+    .filter((o) => o.isCustom && !o.deleted)
+    .map((o) => {
+      const cat: CategoryId = o.category ?? 'rear';
+      return {
+        id: o.id,
+        nameAr: o.nameAr || 'وحدة معرض الدنف جروب',
+        nameEn: o.nameEn || o.nameAr || 'Danf Group Unit',
+        descAr: 'وحدة مضافة حديثاً ومفحوصة في ورشة المعرض بالمنصورة.',
+        descEn: 'Recently added showroom unit inspected in our Mansoura workshop.',
+        category: cat,
+        year: o.year || 2021,
+        price: o.price || 2000000,
+        power: o.power || 400,
+        payload: o.payload || 0,
+        mileage: o.mileage || 0,
+        stock: o.stock ?? 1,
+        status: o.status || 'available',
+        engine: 'OM 501 LA · 12.0L',
+        gearbox: '12 Speed Automatic',
+        fuelTank: 400,
+        axles: '6×4',
+        cabin: 'Megaspace',
+        emission: 'Euro 3',
+        warranty: 6,
+        featuresAr: ['فحص ورشة كامل', 'ملف صيانة موثق'],
+        featuresEn: ['Full workshop check', 'Documented history'],
+        image: o.image || CATEGORY_IMAGES[cat],
+        isCustom: true,
+      };
+    });
+
+  return [...customUnits, ...mergedBase];
+}
 
 export const CATEGORIES: Array<{id: CategoryId; nameKey: string; descKey: string; image: string}> = [
   {id: 'rear', nameKey: 'cat.rear', descKey: 'cat.rearDesc', image: CATEGORY_IMAGES.rear},

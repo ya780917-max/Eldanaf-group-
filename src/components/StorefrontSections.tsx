@@ -24,10 +24,23 @@ const GOOGLE_MAPS_URL =
   'https://www.google.com/maps/search/?api=1&query=ALDANAF%20GROUP%20Mansoura%20Dakahlia%20Egypt';
 
 /* ----------------------------- Resilient Image ---------------------------- */
-function TruckImage({src, alt, className}: {src: string; alt: string; className?: string}) {
-  const [failed, setFailed] = useState(false);
+function TruckImage({
+  src,
+  fallbackSrc,
+  alt,
+  className,
+}: {
+  src: string;
+  fallbackSrc?: string;
+  alt: string;
+  className?: string;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [failedCompletely, setFailedCompletely] = useState(false);
 
-  if (failed) {
+  const activeSrc = failedSrc === src && fallbackSrc ? fallbackSrc : src;
+
+  if (failedCompletely) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-gradient-to-br from-background-100 to-background-200 text-foreground-600 ${className || ''}`}
@@ -40,39 +53,56 @@ function TruckImage({src, alt, className}: {src: string; alt: string; className?
 
   return (
     <img
-      src={src}
+      src={activeSrc}
       alt={alt}
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (fallbackSrc && activeSrc !== fallbackSrc) {
+          setFailedSrc(src);
+        } else {
+          setFailedCompletely(true);
+        }
+      }}
       className={className}
     />
   );
 }
 
 /* ----------------------------- Split Hero --------------------------------- */
-export function HeroSection({lang, t}: {lang: Lang; t: (k: string) => string}) {
+export function HeroSection({
+  lang,
+  t,
+  heroPhotoUrl,
+}: {
+  lang: Lang;
+  t: (k: string) => string;
+  heroPhotoUrl?: string | null;
+}) {
   const isAr = lang === 'ar';
   return (
-    <section id="hero" className="border-b border-background-200 bg-background-50">
+    <section
+      id="hero"
+      className="border-b border-background-200 bg-foreground-950 text-background-50"
+    >
       <div className="mx-auto w-full max-w-[1320px] px-4 py-10 md:px-8 md:py-16">
-        <div className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12 lg:gap-10">
+        <div className="grid grid-cols-1 items-stretch gap-7 lg:grid-cols-12 lg:gap-8">
           {/* Copy Column */}
-          <div className="flex flex-col justify-between rounded-2xl border border-background-200 bg-background-100/70 p-7 md:p-10 lg:col-span-6">
+          <div className="flex flex-col justify-between rounded-2xl border border-background-50/12 bg-background-50/[0.04] p-7 md:p-10 lg:col-span-6">
             <div>
               <a
                 href={GOOGLE_MAPS_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wide text-primary-600 underline decoration-primary-500/40 underline-offset-4 hover:text-primary-700"
+                className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wide text-primary-400 underline decoration-primary-400/40 underline-offset-4 hover:text-primary-300"
               >
                 <MapPin className="h-3.5 w-3.5 shrink-0" />
                 <span>{t('hero.eyebrow')}</span>
               </a>
-              <h1 className="mt-4 font-heading text-4xl font-extrabold leading-[1.15] text-foreground-950 [text-wrap:balance] md:text-5xl">
+              <h1 className="mt-4 font-heading text-4xl font-extrabold leading-[1.15] text-background-50 [text-wrap:balance] md:text-5xl">
                 {t('hero.title')}{' '}
-                <span className="text-primary-600">{t('hero.titleAccent')}</span>
+                <span className="text-primary-400">{t('hero.titleAccent')}</span>
               </h1>
-              <p className="mt-5 max-w-xl text-sm leading-7 text-foreground-600 md:text-base">
+              <p className="mt-5 max-w-xl text-sm leading-7 text-background-200/85 md:text-base">
                 {t('hero.desc')}
               </p>
             </div>
@@ -88,40 +118,41 @@ export function HeroSection({lang, t}: {lang: Lang; t: (k: string) => string}) {
                 </a>
                 <a
                   href="#quote"
-                  className="inline-flex h-12 items-center gap-2 rounded-lg border border-background-300 bg-background-50 px-6 text-sm font-bold text-foreground-900 transition-colors hover:border-foreground-950 whitespace-nowrap shrink-0"
+                  className="inline-flex h-12 items-center gap-2 rounded-lg border border-background-50/25 bg-background-50/5 px-6 text-sm font-bold text-background-50 transition-colors hover:border-primary-400 hover:text-primary-300 whitespace-nowrap shrink-0"
                 >
                   <span>{t('hero.ctaSecondary')}</span>
                 </a>
               </div>
 
-              <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-background-200 pt-5 text-xs font-medium text-foreground-600">
+              <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-background-50/12 pt-5 text-xs font-medium text-background-300">
                 <span>{t('hero.chip1')}</span>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true" className="text-primary-400">·</span>
                 <span>{t('hero.chip2')}</span>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true" className="text-primary-400">·</span>
                 <span>{t('hero.chip3')}</span>
               </div>
             </div>
           </div>
 
-          {/* Visual Showcase Column */}
-          <div className="relative min-h-[300px] overflow-hidden rounded-2xl border border-background-200 bg-foreground-950 lg:col-span-6">
+          {/* Visual Showcase Column (Flagship Showroom Photo) */}
+          <div className="relative min-h-[320px] overflow-hidden rounded-2xl border border-background-50/15 bg-foreground-900 lg:col-span-6">
             <TruckImage
-              src={HERO_IMAGE}
+              src={heroPhotoUrl || HERO_IMAGE}
+              fallbackSrc={HERO_IMAGE}
               alt={t('brand.name')}
               className="h-full w-full object-cover lg:h-full"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-foreground-950/90 via-foreground-950/20 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-foreground-950/90 via-foreground-950/15 to-transparent" />
             <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-3 p-5 text-background-50 sm:p-6">
               <a
                 href={GOOGLE_MAPS_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="group inline-flex items-center gap-2.5 rounded-xl bg-foreground-950/75 px-3.5 py-2.5 backdrop-blur-md transition-colors hover:bg-primary-600"
+                className="group inline-flex items-center gap-2.5 rounded-xl border border-background-50/15 bg-foreground-950/80 px-3.5 py-2.5 backdrop-blur-md transition-colors hover:border-primary-400/60"
               >
-                <MapPin className="h-4 w-4 shrink-0 text-primary-400 group-hover:text-white" />
+                <MapPin className="h-4 w-4 shrink-0 text-primary-400" />
                 <div>
-                  <p className="text-[11px] font-semibold text-primary-300 group-hover:text-white/90">
+                  <p className="text-[11px] font-semibold text-primary-300">
                     {t('quote.showroom')}
                   </p>
                   <p className="text-sm font-bold text-white">{t('quote.address')}</p>
@@ -129,7 +160,7 @@ export function HeroSection({lang, t}: {lang: Lang; t: (k: string) => string}) {
               </a>
               <a
                 href="tel:+201090050505"
-                className="inline-flex h-10 items-center gap-2 rounded-lg bg-background-50/15 px-4 text-xs font-bold text-background-50 backdrop-blur-md transition-colors hover:bg-background-50/25 tabular-nums"
+                className="inline-flex h-10 items-center gap-2 rounded-lg border border-background-50/20 bg-foreground-950/75 px-4 text-xs font-bold text-background-50 backdrop-blur-md transition-colors hover:border-primary-400 hover:text-primary-300 tabular-nums"
                 dir="ltr"
               >
                 <Phone className="h-3.5 w-3.5 text-primary-400" />
@@ -140,7 +171,7 @@ export function HeroSection({lang, t}: {lang: Lang; t: (k: string) => string}) {
         </div>
 
         {/* Full-Width 4-Column KPI Ribbon */}
-        <div className="mt-8 grid grid-cols-2 divide-y divide-background-200 rounded-2xl border border-background-200 bg-background-50 md:grid-cols-4 md:divide-x md:divide-y-0 rtl:md:divide-x-reverse">
+        <div className="mt-8 grid grid-cols-2 divide-y divide-background-50/12 rounded-2xl border border-background-50/12 bg-background-50/[0.03] md:grid-cols-4 md:divide-x md:divide-y-0 rtl:md:divide-x-reverse">
           {[
             {value: '+1,200', key: 'stats.trucks'},
             {value: '18', key: 'stats.years'},
@@ -148,10 +179,10 @@ export function HeroSection({lang, t}: {lang: Lang; t: (k: string) => string}) {
             {value: '98%', key: 'stats.satisfaction'},
           ].map((stat) => (
             <div key={stat.key} className="px-6 py-5">
-              <p className="font-heading text-2xl font-extrabold text-foreground-950 tabular-nums md:text-3xl">
+              <p className="font-heading text-2xl font-extrabold text-primary-400 tabular-nums md:text-3xl">
                 {stat.value}
               </p>
-              <p className="mt-1 text-xs font-medium text-foreground-500">{t(stat.key)}</p>
+              <p className="mt-1 text-xs font-medium text-background-300">{t(stat.key)}</p>
             </div>
           ))}
         </div>
@@ -340,31 +371,71 @@ export function FleetSection({
 
         {/* Fleet Grid */}
         {filtered.length === 0 ? (
-          <div className="mt-8 rounded-2xl border border-background-200 bg-background-50 p-10 text-center">
-            <h3 className="text-base font-bold text-foreground-900">{t('catalog.empty')}</h3>
-            <p className="mt-1 text-sm text-foreground-600">{t('catalog.emptyDesc')}</p>
-            <button
-              type="button"
-              onClick={() => {
-                setSearch('');
-                onSelectCategory('all');
-              }}
-              className="mt-4 cursor-pointer rounded-lg bg-primary-600 px-5 py-2.5 text-xs font-bold text-white"
-            >
-              {t('catalog.reset')}
-            </button>
-          </div>
+          fleet.length === 0 ? (
+            <div className="mt-8 rounded-2xl border border-background-200 bg-foreground-950 p-10 text-center text-background-50">
+              <Truck className="mx-auto h-10 w-10 text-primary-400" />
+              <h3 className="mt-3 font-heading text-xl font-bold text-background-50">
+                {t('catalog.yardEmptyTitle')}
+              </h3>
+              <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-background-300">
+                {t('catalog.yardEmptyDesc')}
+              </p>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <a
+                  href={`https://wa.me/201090050505?text=${encodeURIComponent(
+                    isAr
+                      ? 'السلام عليكم، أستفسر عن الشاحنات المتاحة حالياً في معرض الدنف جروب بالمنصورة.'
+                      : 'Hello, I am inquiring about trucks currently available at Danf Group Mansoura.'
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-11 items-center gap-2 rounded-lg bg-emerald-600 px-5 text-xs font-bold text-white transition-colors hover:bg-emerald-700"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  <span>{t('contact.whatsappNow')}</span>
+                </a>
+                <a
+                  href="tel:+201090050505"
+                  className="inline-flex h-11 items-center gap-2 rounded-lg border border-background-50/25 px-5 text-xs font-bold text-background-50 hover:border-primary-400 hover:text-primary-300 tabular-nums"
+                  dir="ltr"
+                >
+                  <Phone className="h-4 w-4 text-primary-400" />
+                  <span>+20 10 900 50 505</span>
+                </a>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-8 rounded-2xl border border-background-200 bg-background-50 p-10 text-center">
+              <h3 className="text-base font-bold text-foreground-900">{t('catalog.empty')}</h3>
+              <p className="mt-1 text-sm text-foreground-600">{t('catalog.emptyDesc')}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  onSelectCategory('all');
+                }}
+                className="mt-4 cursor-pointer rounded-lg bg-primary-600 px-5 py-2.5 text-xs font-bold text-white"
+              >
+                {t('catalog.reset')}
+              </button>
+            </div>
+          )
         ) : (
           <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
             {filtered.map((unit) => {
               const title = isAr ? unit.nameAr : unit.nameEn;
               const priceFormatted = unit.price.toLocaleString('en-US');
               const mileageFormatted = unit.mileage.toLocaleString('en-US');
+              const unitWaUrl = `https://wa.me/201090050505?text=${encodeURIComponent(
+                isAr
+                  ? `السلام عليكم، أستفسر عن الوحدة: ${title} (${priceFormatted} ج.م)`
+                  : `Hello, I am inquiring about: ${title} (${priceFormatted} EGP)`
+              )}`;
 
               return (
                 <article
                   key={unit.id}
-                  className="group flex flex-col overflow-hidden rounded-2xl border border-background-200 bg-background-50 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary-400/60 hover:shadow-lg"
+                  className="group flex flex-col overflow-hidden rounded-2xl border border-background-200 bg-background-50 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary-500/60 hover:shadow-lg"
                 >
                   <button
                     type="button"
@@ -376,7 +447,7 @@ export function FleetSection({
                       alt={title}
                       className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-foreground-950/80 to-transparent p-3.5">
+                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-foreground-950/85 to-transparent p-3.5">
                       <span className="text-xs font-semibold text-background-50 tabular-nums">
                         {unit.year} · {t(`status.${unit.status}`)}
                       </span>
@@ -428,7 +499,7 @@ export function FleetSection({
                     <div className="mt-4 flex items-baseline justify-between">
                       <p className="font-heading text-2xl font-extrabold text-foreground-950 tabular-nums">
                         {priceFormatted}{' '}
-                        <span className="text-xs font-semibold text-foreground-500">{t('fleet.egp')}</span>
+                        <span className="text-xs font-bold text-primary-600">{t('fleet.egp')}</span>
                       </p>
                     </div>
                     <p className="mt-0.5 text-[11px] text-foreground-500">{t('fleet.priceNote')}</p>
@@ -437,14 +508,25 @@ export function FleetSection({
                       <a
                         href="#quote"
                         onClick={() => onRequestQuote(`${title} — ${unit.year}`)}
-                        className="flex h-10 flex-1 items-center justify-center rounded-lg bg-primary-600 px-4 text-xs font-bold text-white transition-colors hover:bg-primary-700 whitespace-nowrap shrink-0"
+                        className="flex h-10 flex-1 items-center justify-center rounded-lg bg-primary-600 px-3.5 text-xs font-bold text-white transition-colors hover:bg-primary-700 whitespace-nowrap shrink-0"
                       >
                         {t('fleet.quote')}
+                      </a>
+                      <a
+                        href={unitWaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={t('fleet.whatsapp')}
+                        aria-label={t('fleet.whatsapp')}
+                        className="flex h-10 items-center justify-center gap-1.5 rounded-lg border border-emerald-600/35 bg-emerald-600/10 px-3 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-600 hover:text-white whitespace-nowrap shrink-0"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        <span>{t('fleet.whatsapp')}</span>
                       </a>
                       <button
                         type="button"
                         onClick={() => setActiveUnit(unit)}
-                        className="flex h-10 cursor-pointer items-center justify-center rounded-lg border border-background-300 bg-background-50 px-3.5 text-xs font-semibold text-foreground-800 transition-colors hover:border-foreground-950 whitespace-nowrap shrink-0"
+                        className="flex h-10 cursor-pointer items-center justify-center rounded-lg border border-background-300 bg-background-50 px-3 text-xs font-semibold text-foreground-800 transition-colors hover:border-foreground-950 whitespace-nowrap shrink-0"
                       >
                         {t('fleet.details')}
                       </button>
@@ -1135,5 +1217,40 @@ export function FooterSection({
         © {new Date().getFullYear()} {t('brand.name')}
       </div>
     </footer>
+  );
+}
+
+/* ------------------------- Floating Quick-Contact Dock -------------------- */
+export function FloatingContactDock({lang, t}: {lang: Lang; t: (k: string) => string}) {
+  const isAr = lang === 'ar';
+  const waHref = `https://wa.me/201090050505?text=${encodeURIComponent(
+    isAr
+      ? 'السلام عليكم، أستفسر عن الشاحنات والسناد المتاح في معرض الدنف جروب بالمنصورة.'
+      : 'Hello, I would like to inquire about available trucks at Danf Group Mansoura.'
+  )}`;
+
+  return (
+    <div
+      aria-label={isAr ? 'تواصل سريع' : 'Quick Contact'}
+      className="fixed bottom-4 end-4 z-30 flex items-center gap-2"
+    >
+      <a
+        href={waHref}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex h-11 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white shadow-lg transition-transform hover:-translate-y-0.5 hover:bg-emerald-700 whitespace-nowrap"
+      >
+        <MessageCircle className="h-4 w-4 shrink-0" />
+        <span>{t('contact.whatsappNow')}</span>
+      </a>
+      <a
+        href="tel:+201090050505"
+        aria-label={t('contact.callNow')}
+        className="flex h-11 items-center gap-1.5 rounded-xl border border-primary-400/40 bg-foreground-950 px-3.5 text-xs font-bold text-primary-400 shadow-lg transition-transform hover:-translate-y-0.5 hover:text-primary-300 whitespace-nowrap"
+      >
+        <Phone className="h-4 w-4 shrink-0" />
+        <span className="hidden sm:inline">{t('contact.callNow')}</span>
+      </a>
+    </div>
   );
 }
