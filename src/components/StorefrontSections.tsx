@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import type {Lang} from '../data/i18n';
 import {CATEGORIES, HERO_IMAGE, type CategoryId, type TruckUnit} from '../data/fleet';
+import {createInquiryInFirestore} from '../services/firestoreData';
 
 const GOOGLE_MAPS_URL =
   'https://www.google.com/maps/search/?api=1&query=ALDANAF%20GROUP%20Mansoura%20Dakahlia%20Egypt';
@@ -816,30 +817,36 @@ export function QuoteSection({
       return;
     }
 
+    if (name.trim().length < 2) {
+      setError(isAr ? 'يرجى إدخال الاسم بالكامل.' : 'Please enter your full name.');
+      return;
+    }
+    if (phone.trim().length < 6) {
+      setError(isAr ? 'يرجى إدخال رقم موبايل صحيح.' : 'Please enter a valid phone number.');
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const res = await fetch('/api/inquiries', {
+      const payload = {
+        name: name.trim(),
+        company: company.trim(),
+        phone: phone.trim(),
+        email: email.trim(),
+        model: activeModel,
+        requestType,
+        preferredDate,
+        message: message.trim(),
+      };
+
+      await createInquiryInFirestore(payload);
+
+      // Fire instant mobile notifications (ntfy / Telegram) via backend
+      await fetch('/api/inquiries', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          name: name.trim(),
-          company: company.trim(),
-          phone: phone.trim(),
-          email: email.trim(),
-          model: activeModel,
-          requestType,
-          preferredDate,
-          message: message.trim(),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(
-          data.error ||
-            (isAr ? `تعذر إرسال الطلب (${res.status}).` : `Failed to submit request (${res.status}).`)
-        );
-        return;
-      }
+        body: JSON.stringify(payload),
+      }).catch(() => {});
 
       const lines = [
         isAr ? 'طلب جديد من موقع الدنف جروب' : 'New Request — Danf Group',
@@ -864,7 +871,7 @@ export function QuoteSection({
       setPreferredDate('');
       setMessage('');
     } catch {
-      setError(isAr ? 'حدث خطأ في الاتصال بالخادم.' : 'Network error.');
+      setError(isAr ? 'حدث خطأ أثناء حفظ الطلب، يرجى المحاولة مرة أخرى.' : 'Failed to save inquiry. Please try again.');
     } finally {
       setSubmitting(false);
     }

@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useState} from 'react';
+import {onAuthStateChanged, type User} from 'firebase/auth';
 import {X} from 'lucide-react';
 import {
   BASE_FLEET,
@@ -9,6 +10,8 @@ import {
   type TruckUnit,
 } from './data/fleet';
 import {TRANSLATIONS, type Lang} from './data/i18n';
+import {auth as firebaseAuth, isAuthorizedOwnerUser} from './firebase';
+import {fetchFleetOverrides} from './services/firestoreData';
 import {Header} from './components/Header';
 import {OwnerAuthForm, type AuthState} from './components/OwnerAuthForm';
 import {OwnerDashboard} from './components/OwnerDashboard';
@@ -27,6 +30,20 @@ import {
   ServicesAndWhySections,
 } from './components/StorefrontSections';
 
+function mergeOverrideLists(
+  seed: ServerFleetOverride[],
+  cloud: ServerFleetOverride[]
+): ServerFleetOverride[] {
+  const byId = new Map<string, ServerFleetOverride>();
+  for (const item of seed) {
+    byId.set(item.id, item);
+  }
+  for (const item of cloud) {
+    byId.set(item.id, item);
+  }
+  return Array.from(byId.values());
+}
+
 export default function App() {
   const [lang, setLang] = useState<Lang>('ar');
   const [selectedCategory, setSelectedCategory] = useState<CategoryId | 'all'>('all');
@@ -44,6 +61,9 @@ export default function App() {
     token: null,
   });
 
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [firebaseAuthReady, setFirebaseAuthReady] = useState(false);
+
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
@@ -51,6 +71,14 @@ export default function App() {
   const [heroPhotoUrl, setHeroPhotoUrl] = useState<string | null>(null);
 
   const t = useCallback((key: string) => TRANSLATIONS[lang][key] ?? key, [lang]);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(firebaseAuth, (user) => {
+      setFirebaseUser(user);
+      setFirebaseAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
 
   useEffect(() => {
     const onQuota = () => setQuotaExceeded(true);
@@ -65,15 +93,11 @@ export default function App() {
 
   const loadFleet = useCallback(async () => {
     try {
-      const res = await fetch('/api/fleet-overrides', {cache: 'no-store'});
-      if (!res.ok) return;
-      const data = await res.json().catch(() => ({}));
-      const overrides: ServerFleetOverride[] = Array.isArray(data.overrides)
-        ? data.overrides
-        : SEED_FLEET_OVERRIDES;
-      setFleet(mergeFleetWithOverrides(BASE_FLEET, overrides));
+      const cloudOverrides = await fetchFleetOverrides();
+      const mergedOverrides = mergeOverrideLists(SEED_FLEET_OVERRIDES, cloudOverrides);
+      setFleet(mergeFleetWithOverrides(BASE_FLEET, mergedOverrides));
     } catch {
-      // Keep current fleet state if offline
+      // Fall back cleanly if offline
     }
   }, []);
 
@@ -129,6 +153,8 @@ export default function App() {
     }));
     setDashboardOpen(false);
   }
+
+  const cloudOwnerVerified = isAuthorizedOwnerUser(firebaseUser);
 
   return (
     <div className="min-h-screen bg-background-50 text-foreground-950">
@@ -244,6 +270,9 @@ export default function App() {
         lang={lang}
         auth={auth}
         fleet={fleet}
+        firebaseUser={firebaseUser}
+        firebaseAuthReady={firebaseAuthReady}
+        cloudOwnerVerified={cloudOwnerVerified}
         onRefreshFleet={loadFleet}
         onCredentialsUpdated={(token, ownerPhone) =>
           setAuth((prev) => ({...prev, token, ownerPhone}))

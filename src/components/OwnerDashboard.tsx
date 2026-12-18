@@ -1,10 +1,13 @@
 import {useEffect, useState} from 'react';
+import type {User} from 'firebase/auth';
 import {
+  AlertTriangle,
   BellRing,
   Camera,
   Check,
   CheckCircle2,
   ClipboardList,
+  Cloud,
   Copy,
   ImagePlus,
   KeyRound,
@@ -23,6 +26,21 @@ import {
 } from 'lucide-react';
 import type {Lang} from '../data/i18n';
 import type {CategoryId, TruckUnit} from '../data/fleet';
+import {
+  OWNER_EMAIL,
+  isAuthorizedOwnerUser,
+  logOut as firebaseLogOut,
+  signInWithGoogle,
+} from '../firebase';
+import {
+  addFleetUnitInFirestore,
+  clearAllFleetUnitsInFirestore,
+  deleteInquiryFromFirestore,
+  emptyRejectedInquiriesInFirestore,
+  fetchInquiriesFromFirestore,
+  updateFleetUnitInFirestore,
+  updateInquiryStatusInFirestore,
+} from '../services/firestoreData';
 import type {AuthState} from './OwnerAuthForm';
 import {QrCodePanel} from './QrCodeModal';
 
@@ -46,6 +64,9 @@ interface OwnerDashboardProps {
   lang: Lang;
   auth: AuthState;
   fleet: TruckUnit[];
+  firebaseUser: User | null;
+  firebaseAuthReady: boolean;
+  cloudOwnerVerified: boolean;
   onRefreshFleet: () => Promise<void>;
   onCredentialsUpdated: (token: string, ownerPhone: string) => void;
   onLogout: () => void;
@@ -57,6 +78,9 @@ export function OwnerDashboard({
   lang,
   auth,
   fleet,
+  firebaseUser,
+  firebaseAuthReady,
+  cloudOwnerVerified,
   onRefreshFleet,
   onCredentialsUpdated,
   onLogout,
@@ -115,32 +139,87 @@ export function OwnerDashboard({
   const [newPhone, setNewPhone] = useState(auth.ownerPhone || '');
   const [newPassword, setNewPassword] = useState('');
   const [securityMsg, setSecurityMsg] = useState<string | null>(null);
+  const [connectingCloud, setConnectingCloud] = useState(false);
+  const [cloudAuthError, setCloudAuthError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open || !auth.token) return;
     setNewPhone(auth.ownerPhone || '');
-    void fetchInquiries();
     void fetchNotificationSettings();
   }, [open, auth.token]);
 
+  useEffect(() => {
+    if (!open || !auth.token || !firebaseAuthReady || !cloudOwnerVerified) {
+      if (!cloudOwnerVerified) setInquiries([]);
+      return;
+    }
+    void fetchInquiries();
+  }, [open, auth.token, firebaseAuthReady, cloudOwnerVerified]);
+
+  async function handleConnectGoogleOwner(): Promise<boolean> {
+    setConnectingCloud(true);
+    setCloudAuthError(null);
+    try {
+      const cred = await signInWithGoogle();
+      if (!isAuthorizedOwnerUser(cred.user)) {
+        const signedEmail = cred.user?.email || '';
+        setCloudAuthError(
+          isAr
+            ? `الحساب المسجل (${signedEmail}) ليس حساب المالك المصرّح به (${OWNER_EMAIL}). يرجى اختيار حساب جوجل الخاص بالمالك.`
+            : `Signed in as ${signedEmail}. Please sign in with the authorized owner email (${OWNER_EMAIL}).`
+        );
+        return false;
+      }
+      setFeedback(
+        isAr
+          ? 'تم تفعيل الحفظ السحابي الدائم! كل التعديلات والحذف الآن محفوظة نهائياً.'
+          : 'Permanent cloud storage connected!'
+      );
+      return true;
+    } catch (err: unknown) {
+      const code = typeof err === 'object' && err && 'code' in err ? String((err as {code?: unknown}).code) : '';
+      if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        setCloudAuthError(
+          isAr
+            ? `يرجى إضافة الدومين (${host}) داخل Firebase Console → Authentication → Settings → Authorized domains ثم المحاولة مرة أخرى.`
+            : `Add domain (${host}) in Firebase Console → Authentication → Settings → Authorized domains.`
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setCloudAuthError(
+          isAr
+            ? 'المتصفح منع نافذة جوجل المنبثقة — اسمح بـ Popups لهذا الموقع ثم أعد المحاولة.'
+            : 'Popup blocked by browser. Please allow popups and retry.'
+        );
+      } else if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        setCloudAuthError(
+          isAr ? 'تعذر ربط حساب جوجل، حاول مرة أخرى.' : 'Could not sign in with Google.'
+        );
+      }
+      return false;
+    } finally {
+      setConnectingCloud(false);
+    }
+  }
+
+  async function ensureCloudVerified(): Promise<boolean> {
+    if (cloudOwnerVerified) return true;
+    return handleConnectGoogleOwner();
+  }
+
   async function fetchInquiries() {
-    if (!auth.token) return;
+    if (!auth.token || !cloudOwnerVerified) return;
     setLoadingInquiries(true);
     try {
-      const res = await fetch('/api/inquiries', {
-        cache: 'no-store',
-        headers: {Authorization: `Bearer ${auth.token}`},
-      });
-      if (res.status === 401) {
-        onLogout();
-        return;
-      }
-      if (!res.ok) {
+      const list = await fetchInquiriesFromFirestore();
+      setInquiries(list);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('Quota exceeded')) {
+        setFeedback(isAr ? 'تم الوصول للحد اليومي لقاعدة البيانات.' : 'Daily database quota exceeded.');
+      } else {
         setInquiries([]);
-        return;
       }
-      const data = await res.json().catch(() => ({}));
-      setInquiries(Array.isArray(data.inquiries) ? data.inquiries : []);
     } finally {
       setLoadingInquiries(false);
     }
@@ -271,19 +350,10 @@ export function OwnerDashboard({
     customFeedback?: string
   ) {
     if (!auth.token) return;
-    const res = await fetch(`/api/inquiries/${id}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${auth.token}`,
-      },
-      body: JSON.stringify({status}),
-    });
-    if (res.status === 401) {
-      onLogout();
-      return;
-    }
-    if (res.ok) {
+    const ok = await ensureCloudVerified();
+    if (!ok) return;
+    try {
+      await updateInquiryStatusInFirestore(id, status);
       setInquiries((prev) => prev.map((inq) => (inq.id === id ? {...inq, status} : inq)));
       if (customFeedback) {
         setFeedback(customFeedback);
@@ -294,39 +364,36 @@ export function OwnerDashboard({
           isAr ? 'تم رفض الطلب ونقله إلى سلة المهملات.' : 'Request rejected and moved to trash.'
         );
       }
+    } catch {
+      setFeedback(isAr ? 'تعذر تحديث حالة الطلب.' : 'Could not update request status.');
     }
   }
 
   async function deleteInquiryPermanently(id: string) {
     if (!auth.token) return;
-    const res = await fetch(`/api/inquiries/${id}`, {
-      method: 'DELETE',
-      headers: {Authorization: `Bearer ${auth.token}`},
-    });
-    if (res.status === 401) {
-      onLogout();
-      return;
-    }
-    if (res.ok) {
+    const ok = await ensureCloudVerified();
+    if (!ok) return;
+    try {
+      await deleteInquiryFromFirestore(id);
       setInquiries((prev) => prev.filter((inq) => inq.id !== id));
       setFeedback(isAr ? 'تم حذف الطلب نهائياً.' : 'Request permanently deleted.');
+    } catch {
+      setFeedback(isAr ? 'تعذر حذف الطلب.' : 'Could not delete request.');
     }
   }
 
   async function handleEmptyTrash() {
     if (!auth.token) return;
-    const res = await fetch('/api/inquiries/trash/empty', {
-      method: 'DELETE',
-      headers: {Authorization: `Bearer ${auth.token}`},
-    });
-    if (res.status === 401) {
-      onLogout();
-      return;
-    }
-    if (res.ok) {
+    const ok = await ensureCloudVerified();
+    if (!ok) return;
+    const rejectedIds = inquiries.filter((inq) => inq.status === 'rejected').map((inq) => inq.id);
+    try {
+      await emptyRejectedInquiriesInFirestore(rejectedIds);
       setInquiries((prev) => prev.filter((inq) => inq.status !== 'rejected'));
       setConfirmEmptyTrash(false);
       setFeedback(isAr ? 'تم إفراغ سلة المهملات.' : 'Trash emptied.');
+    } catch {
+      setFeedback(isAr ? 'تعذر إفراغ سلة المهملات.' : 'Could not empty trash.');
     }
   }
 
@@ -339,42 +406,44 @@ export function OwnerDashboard({
         const img = new Image();
         img.onerror = () => reject(new Error('decode_failed'));
         img.onload = () => {
-          const maxDim = 1280;
-          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.round(img.width * scale));
-          canvas.height = Math.max(1, Math.round(img.height * scale));
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            reject(new Error('canvas_failed'));
-            return;
+          const attempts = [
+            {maxDim: 960, quality: 0.78},
+            {maxDim: 760, quality: 0.7},
+            {maxDim: 600, quality: 0.62},
+            {maxDim: 480, quality: 0.52},
+          ];
+          let output = '';
+          for (const {maxDim, quality} of attempts) {
+            const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(img.width * scale));
+            canvas.height = Math.max(1, Math.round(img.height * scale));
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              reject(new Error('canvas_failed'));
+              return;
+            }
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            output = canvas.toDataURL('image/jpeg', quality);
+            if (output.length <= 320000) break;
           }
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          resolve(canvas.toDataURL('image/jpeg', 0.85));
+          resolve(output);
         };
         img.src = String(reader.result || '');
       };
       reader.readAsDataURL(file);
     });
 
-    const res = await fetch('/api/upload-image', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${auth.token}`,
-      },
-      body: JSON.stringify({dataUrl}),
-    });
-    if (res.status === 401) {
-      onLogout();
+    if (dataUrl.length > 345000) {
+      setFeedback(
+        isAr
+          ? 'حجم الصورة كبير جداً بعد الضغط — اختر صورة أصغر أو الصق رابط صورة.'
+          : 'Image is too large even after compression. Choose a smaller photo or paste a URL.'
+      );
       return null;
     }
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.imageUrl) {
-      setFeedback(data.error || (isAr ? `تعذر رفع الصورة (${res.status}).` : `Failed to upload image (${res.status}).`));
-      return null;
-    }
-    return data.imageUrl as string;
+
+    return dataUrl;
   }
 
   async function handleNewImageFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -387,7 +456,7 @@ export function OwnerDashboard({
       const url = await compressAndUploadImage(file);
       if (url) {
         setNewImageUrl(url);
-        setFeedback(isAr ? 'تم رفع صورة العربية بنجاح.' : 'Vehicle photo uploaded.');
+        setFeedback(isAr ? 'تم تجهيز صورة العربية للحفظ الدائم.' : 'Vehicle photo ready.');
       }
     } catch {
       setFeedback(isAr ? 'تعذر قراءة ملف الصورة.' : 'Could not process image file.');
@@ -400,6 +469,8 @@ export function OwnerDashboard({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    const ok = await ensureCloudVerified();
+    if (!ok) return;
     setUploadingUnitId(unitId);
     setFeedback(null);
     try {
@@ -419,34 +490,28 @@ export function OwnerDashboard({
     patch: {price?: number; status?: 'available' | 'reserved' | 'sold'; image?: string; deleted?: boolean}
   ) {
     if (!auth.token) return;
+    const ok = await ensureCloudVerified();
+    if (!ok) return;
+
     if (patch.deleted) setDeletingUnitId(id);
     try {
-      const res = await fetch(`/api/fleet-overrides/${id}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${auth.token}`,
-        },
-        body: JSON.stringify(patch),
-      });
-      if (res.status === 401) {
-        onLogout();
-        return;
-      }
-      if (res.ok) {
-        setFeedback(
-          patch.deleted
-            ? isAr
-              ? 'تم حذف الوحدة نهائياً من المعرض.'
-              : 'Unit permanently removed from showroom.'
-            : isAr
-              ? 'تم تحديث بيانات الوحدة.'
-              : 'Unit updated.'
-        );
-        await onRefreshFleet();
+      await updateFleetUnitInFirestore(id, patch);
+      setFeedback(
+        patch.deleted
+          ? isAr
+            ? 'تم حذف الوحدة نهائياً من قاعدة البيانات ولن تعود عند تحديث الصفحة.'
+            : 'Unit permanently removed from cloud database.'
+          : isAr
+            ? 'تم حفظ تعديل الوحدة نهائياً.'
+            : 'Unit saved permanently.'
+      );
+      await onRefreshFleet();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('Quota exceeded')) {
+        setFeedback(isAr ? 'تم استهلاك الحد اليومي المجاني لقاعدة البيانات.' : 'Daily database quota exceeded.');
       } else {
-        const errData = await res.json().catch(() => ({}));
-        setFeedback(errData.error || (isAr ? 'تعذر حفظ التعديل.' : 'Could not save update.'));
+        setFeedback(isAr ? 'تعذر حفظ التعديل — تأكد من ربط حساب جوجل المالك.' : 'Could not save update.');
       }
     } finally {
       if (patch.deleted) setDeletingUnitId(null);
@@ -456,40 +521,41 @@ export function OwnerDashboard({
   async function handleAddUnit(e: React.FormEvent) {
     e.preventDefault();
     if (!auth.token || !newNameAr.trim()) return;
+    const ok = await ensureCloudVerified();
+    if (!ok) return;
+
+    const yearNum = Number(newYear);
+    const priceNum = Number(newPrice);
+    if (!Number.isFinite(yearNum) || yearNum < 1990 || yearNum > 2035 || !Number.isFinite(priceNum) || priceNum <= 0) {
+      setFeedback(isAr ? 'تأكد من إدخال سنة الصنع (1990-2035) والسعر بشكل صحيح.' : 'Enter valid year and price.');
+      return;
+    }
+
     setSavingUnit(true);
     setFeedback(null);
     try {
-      const res = await fetch('/api/fleet-overrides', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${auth.token}`,
-        },
-        body: JSON.stringify({
-          nameAr: newNameAr.trim(),
-          nameEn: newNameAr.trim(),
-          category: newCategory,
-          year: Number(newYear),
-          price: Number(newPrice),
-          power: Number(newPower),
-          payload: Number(newPayload),
-          mileage: Number(newMileage),
-          image: newImageUrl.trim() || undefined,
-          stock: 1,
-        }),
+      await addFleetUnitInFirestore({
+        nameAr: newNameAr.trim(),
+        nameEn: newNameAr.trim(),
+        category: newCategory,
+        year: yearNum,
+        price: priceNum,
+        power: Number(newPower) || 0,
+        payload: Number(newPayload) || 0,
+        mileage: Number(newMileage) || 0,
+        image: newImageUrl.trim() || undefined,
+        stock: 1,
       });
-      if (res.status === 401) {
-        onLogout();
-        return;
-      }
-      if (res.ok) {
-        setNewNameAr('');
-        setNewImageUrl('');
-        setFeedback(isAr ? 'تمت إضافة الوحدة إلى المعرض.' : 'Unit added to showroom.');
-        await onRefreshFleet();
+      setNewNameAr('');
+      setNewImageUrl('');
+      setFeedback(isAr ? 'تمت إضافة الوحدة وحفظها نهائياً في المعرض.' : 'Unit added and saved permanently.');
+      await onRefreshFleet();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('Quota exceeded')) {
+        setFeedback(isAr ? 'تم استهلاك الحد اليومي المجاني لقاعدة البيانات.' : 'Daily database quota exceeded.');
       } else {
-        const errData = await res.json().catch(() => ({}));
-        setFeedback(errData.error || (isAr ? 'تعذر إضافة الوحدة.' : 'Could not add unit.'));
+        setFeedback(isAr ? 'تعذر إضافة الوحدة — تأكد من ربط حساب جوجل المالك.' : 'Could not add unit.');
       }
     } finally {
       setSavingUnit(false);
@@ -498,26 +564,18 @@ export function OwnerDashboard({
 
   async function handleClearAllUnits() {
     if (!auth.token) return;
+    const ok = await ensureCloudVerified();
+    if (!ok) return;
+
     setFeedback(null);
-    const res = await fetch('/api/fleet-overrides/clear', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${auth.token}`,
-      },
-      body: JSON.stringify({ids: fleet.map((u) => u.id)}),
-    });
-    if (res.status === 401) {
-      onLogout();
-      return;
+    try {
+      await clearAllFleetUnitsInFirestore(fleet.map((u) => u.id));
+      setConfirmClearAll(false);
+      setFeedback(isAr ? 'تم حذف جميع الوحدات الحالية نهائياً ولن تعود مرة أخرى.' : 'All current units permanently cleared.');
+      await onRefreshFleet();
+    } catch {
+      setFeedback(isAr ? 'تعذر حذف الوحدات — تأكد من ربط حساب جوجل المالك.' : 'Could not clear units.');
     }
-    if (!res.ok) {
-      setFeedback(isAr ? 'تعذر حذف الوحدات.' : 'Could not clear units.');
-      return;
-    }
-    setConfirmClearAll(false);
-    setFeedback(isAr ? 'تم حذف جميع الوحدات الحالية.' : 'All current units removed.');
-    await onRefreshFleet();
   }
 
   async function handleChangeCredentials(e: React.FormEvent) {
@@ -699,6 +757,68 @@ export function OwnerDashboard({
 
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto p-5">
+          {(tab === 'inquiries' || tab === 'trash' || tab === 'fleet') && (
+            <div className="mb-4">
+              {!cloudOwnerVerified ? (
+                <div className="flex flex-col gap-3 rounded-xl border border-amber-500/40 bg-amber-50 p-4 text-xs text-foreground-900 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                    <div className="space-y-1">
+                      <p className="font-bold text-foreground-950">
+                        {isAr
+                          ? 'ربط حساب جوجل المالك لحفظ الحذف والتعديلات نهائياً'
+                          : 'Connect Owner Google Account for Permanent Cloud Sync'}
+                      </p>
+                      <p className="leading-5 text-foreground-700">
+                        {isAr
+                          ? `لتثبيت حذف العربيات أو تعديلها نهائياً على Vercel وعدم عودتها مرة أخرى، اضغط لربط حساب المالك (${OWNER_EMAIL}) مرة واحدة.`
+                          : `Sign in once with (${OWNER_EMAIL}) so vehicle deletions and updates persist permanently on Vercel.`}
+                      </p>
+                      {cloudAuthError && (
+                        <p className="font-semibold text-accent-700">{cloudAuthError}</p>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleConnectGoogleOwner}
+                    disabled={connectingCloud}
+                    className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg bg-foreground-950 px-4 text-xs font-bold text-background-50 transition-colors hover:bg-foreground-800 disabled:opacity-60 whitespace-nowrap"
+                  >
+                    <Cloud className="h-4 w-4 text-primary-400" />
+                    <span>
+                      {connectingCloud
+                        ? isAr
+                          ? 'جاري الربط...'
+                          : 'Connecting...'
+                        : isAr
+                          ? 'ربط حساب جوجل المالك الآن'
+                          : 'Connect Owner Google'}
+                    </span>
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-50/70 px-4 py-2.5 text-xs text-emerald-950">
+                  <div className="flex items-center gap-2">
+                    <Cloud className="h-4 w-4 shrink-0 text-emerald-700" />
+                    <span className="font-semibold">
+                      {isAr
+                        ? `الحفظ السحابي الدائم مفعّل (${firebaseUser?.email})`
+                        : `Permanent Cloud Sync Active (${firebaseUser?.email})`}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void firebaseLogOut()}
+                    className="cursor-pointer font-semibold text-emerald-800 underline hover:text-emerald-950"
+                  >
+                    {isAr ? 'تبديل الحساب' : 'Switch Account'}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {feedback && (
             <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-primary-500/40 bg-primary-50 px-4 py-2.5 text-xs font-semibold text-foreground-900">
               <div className="flex items-center gap-2">
@@ -718,7 +838,18 @@ export function OwnerDashboard({
 
           {tab === 'inquiries' && (
             <div className="space-y-3">
-              {loadingInquiries ? (
+              {!cloudOwnerVerified ? (
+                <div className="rounded-xl border border-background-200 bg-background-100 p-8 text-center">
+                  <p className="text-sm font-bold text-foreground-800">
+                    {isAr ? 'اربط حساب جوجل المالك لعرض الطلبات' : 'Connect Owner Google to view inquiries'}
+                  </p>
+                  <p className="mt-1 text-xs text-foreground-500">
+                    {isAr
+                      ? 'اضغط زر "ربط حساب جوجل المالك الآن" بالأعلى لعرض وإدارة جميع طلبات العملاء المحفوظة.'
+                      : 'Click "Connect Owner Google" above to view and manage stored inquiries.'}
+                  </p>
+                </div>
+              ) : loadingInquiries ? (
                 <p className="py-10 text-center text-sm text-foreground-500">
                   {isAr ? 'جاري تحميل الطلبات...' : 'Loading inquiries...'}
                 </p>
