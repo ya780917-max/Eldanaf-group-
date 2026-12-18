@@ -368,7 +368,7 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
                       src={photo.thumbnailUrl}
                       fallbackSrc={fallbackImg}
                       alt={`${placeName} — ${index + 1}`}
-                      loading={index < 2 ? 'eager' : 'lazy'}
+                      loading={index === 0 ? 'eager' : 'lazy'}
                       className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />
                     <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-foreground-950/75 via-transparent to-transparent opacity-85 transition-opacity duration-300 group-hover:opacity-100" />
