@@ -832,9 +832,12 @@ export function QuoteSection({
           message: message.trim(),
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error || (isAr ? 'تعذر إرسال الطلب.' : 'Failed to submit request.'));
+        setError(
+          data.error ||
+            (isAr ? `تعذر إرسال الطلب (${res.status}).` : `Failed to submit request (${res.status}).`)
+        );
         return;
       }
 

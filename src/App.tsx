@@ -67,7 +67,7 @@ export default function App() {
     try {
       const res = await fetch('/api/fleet-overrides', {cache: 'no-store'});
       if (!res.ok) return;
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       const overrides: ServerFleetOverride[] = Array.isArray(data.overrides)
         ? data.overrides
         : SEED_FLEET_OVERRIDES;
@@ -81,7 +81,7 @@ export default function App() {
     try {
       const res = await fetch('/api/auth/status', {cache: 'no-store'});
       if (!res.ok) return;
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       setAuth((prev) => ({
         ...prev,
         configured: Boolean(data.configured),

@@ -106,7 +106,11 @@ export function OwnerDashboard({
         onLogout();
         return;
       }
-      const data = await res.json();
+      if (!res.ok) {
+        setInquiries([]);
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
       setInquiries(Array.isArray(data.inquiries) ? data.inquiries : []);
     } finally {
       setLoadingInquiries(false);
@@ -217,9 +221,9 @@ export function OwnerDashboard({
       onLogout();
       return null;
     }
-    const data = await res.json();
-    if (!res.ok) {
-      setFeedback(data.error || (isAr ? 'تعذر رفع الصورة.' : 'Failed to upload image.'));
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.imageUrl) {
+      setFeedback(data.error || (isAr ? `تعذر رفع الصورة (${res.status}).` : `Failed to upload image (${res.status}).`));
       return null;
     }
     return data.imageUrl as string;
@@ -388,9 +392,9 @@ export function OwnerDashboard({
       onLogout();
       return;
     }
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      setSecurityMsg(data.error || (isAr ? 'تعذر التحديث.' : 'Update failed.'));
+      setSecurityMsg(data.error || (isAr ? `تعذر التحديث (${res.status}).` : `Update failed (${res.status}).`));
       return;
     }
     setCurrentPassword('');

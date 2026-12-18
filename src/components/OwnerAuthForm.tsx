@@ -100,9 +100,18 @@ export function OwnerAuthForm({
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({phone: phone.trim(), password}),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error || (isAr ? 'تعذر تسجيل الدخول.' : 'Authentication failed.'));
+        setError(
+          data.error ||
+            (isAr
+              ? `تعذر تسجيل الدخول (${res.status}).`
+              : `Authentication failed (${res.status}).`)
+        );
+        return;
+      }
+      if (!data.token || !data.ownerPhone) {
+        setError(isAr ? 'استجابة غير متوقعة من الخادم.' : 'Unexpected server response.');
         return;
       }
 

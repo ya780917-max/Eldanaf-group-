@@ -8,15 +8,34 @@ import QRCode from 'qrcode';
 
 dotenv.config();
 
+const IS_SERVERLESS = Boolean(
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.SERVERLESS
+);
 const ROOT_DIR = process.cwd();
-const DATA_DIR = path.resolve(ROOT_DIR, '.data');
+const DATA_DIR = IS_SERVERLESS
+  ? path.resolve('/tmp', '.data')
+  : path.resolve(ROOT_DIR, '.data');
 const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
 const OWNER_AUTH_FILE = path.resolve(DATA_DIR, 'owner-auth.json');
 const INQUIRIES_FILE = path.resolve(DATA_DIR, 'inquiries.json');
 const FLEET_OVERRIDES_FILE = path.resolve(DATA_DIR, 'fleet-overrides.json');
 const FLEET_SEED_FILE = path.resolve(ROOT_DIR, 'src', 'data', 'fleet-overrides.seed.json');
 
-const SESSION_SECRET = process.env.SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+function resolveSessionSecret(): string {
+  const explicit = process.env.SESSION_SECRET?.trim();
+  if (explicit) return explicit;
+  if (IS_SERVERLESS && process.env.ADMIN_PHONE?.trim() && process.env.ADMIN_PASSWORD?.trim()) {
+    return crypto
+      .createHmac('sha256', 'danaf-vercel-session-v1')
+      .update(
+        `${process.env.ADMIN_PHONE.trim()}:${process.env.ADMIN_PASSWORD.trim()}:${process.env.VERCEL_PROJECT_ID || ''}`
+      )
+      .digest('hex');
+  }
+  return crypto.randomBytes(32).toString('hex');
+}
+
+const SESSION_SECRET = resolveSessionSecret();
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
 
 interface StoredOwnerAuth {
@@ -393,7 +412,8 @@ const checkAuthRateLimit = createRateLimiter(12, 10 * 60 * 1000);
 const checkInquiryRateLimit = createRateLimiter(8, 15 * 60 * 1000);
 const checkMapsRateLimit = createRateLimiter(45, 60 * 1000);
 
-async function startServer() {
+export async function createApp(options?: {serveFrontend?: boolean}) {
+  const serveFrontend = options?.serveFrontend ?? !IS_SERVERLESS;
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -1379,28 +1399,37 @@ async function startServer() {
     next();
   });
 
-  if (process.env.NODE_ENV !== 'production') {
-    const {createServer: createViteServer} = await import('vite');
-    const vite = await createViteServer({
-      server: {middlewareMode: true},
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distPath = path.resolve(ROOT_DIR, 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.resolve(distPath, 'index.html'));
-    });
+  if (serveFrontend) {
+    if (process.env.NODE_ENV !== 'production') {
+      const {createServer: createViteServer} = await import('vite');
+      const vite = await createViteServer({
+        server: {middlewareMode: true},
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    } else {
+      const distPath = path.resolve(ROOT_DIR, 'dist');
+      app.use(express.static(distPath));
+      app.get('*', (_req: Request, res: Response) => {
+        res.sendFile(path.resolve(distPath, 'index.html'));
+      });
+    }
   }
 
+  return app;
+}
+
+async function startServer() {
+  const app = await createApp({serveFrontend: true});
   const port = Number(process.env.PORT) || 3000;
   app.listen(port, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${port}`);
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+if (!IS_SERVERLESS) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}
