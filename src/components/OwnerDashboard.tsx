@@ -1,9 +1,11 @@
 import {useEffect, useState} from 'react';
 import {
+  BellRing,
   Camera,
   Check,
   CheckCircle2,
   ClipboardList,
+  Copy,
   ImagePlus,
   KeyRound,
   LogOut,
@@ -11,7 +13,9 @@ import {
   Plus,
   QrCode,
   RotateCcw,
+  Send,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Truck,
   X,
@@ -58,7 +62,7 @@ export function OwnerDashboard({
   onLogout,
 }: OwnerDashboardProps) {
   const isAr = lang === 'ar';
-  const [tab, setTab] = useState<'inquiries' | 'trash' | 'fleet' | 'qr' | 'security'>('inquiries');
+  const [tab, setTab] = useState<'inquiries' | 'trash' | 'fleet' | 'qr' | 'notifications' | 'security'>('inquiries');
   const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
   const [loadingInquiries, setLoadingInquiries] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -82,6 +86,30 @@ export function OwnerDashboard({
   // Price editing state
   const [priceEdits, setPriceEdits] = useState<Record<string, string>>({});
 
+  // Mobile push notification state
+  const [notifStatus, setNotifStatus] = useState<{
+    configured: boolean;
+    source: 'env' | 'saved' | 'none';
+    ntfyConfigured: boolean;
+    ntfyMasked: string | null;
+    telegramConfigured: boolean;
+    telegramChatIdMasked: string | null;
+  }>({
+    configured: false,
+    source: 'none',
+    ntfyConfigured: false,
+    ntfyMasked: null,
+    telegramConfigured: false,
+    telegramChatIdMasked: null,
+  });
+  const [ntfyTopicInput, setNtfyTopicInput] = useState('');
+  const [telegramTokenInput, setTelegramTokenInput] = useState('');
+  const [telegramChatIdInput, setTelegramChatIdInput] = useState('');
+  const [savingNotif, setSavingNotif] = useState(false);
+  const [testingNotif, setTestingNotif] = useState(false);
+  const [notifMsg, setNotifMsg] = useState<string | null>(null);
+  const [copiedTopic, setCopiedTopic] = useState(false);
+
   // Security update state
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPhone, setNewPhone] = useState(auth.ownerPhone || '');
@@ -92,6 +120,7 @@ export function OwnerDashboard({
     if (!open || !auth.token) return;
     setNewPhone(auth.ownerPhone || '');
     void fetchInquiries();
+    void fetchNotificationSettings();
   }, [open, auth.token]);
 
   async function fetchInquiries() {
@@ -114,6 +143,125 @@ export function OwnerDashboard({
       setInquiries(Array.isArray(data.inquiries) ? data.inquiries : []);
     } finally {
       setLoadingInquiries(false);
+    }
+  }
+
+  async function fetchNotificationSettings() {
+    if (!auth.token) return;
+    try {
+      const res = await fetch('/api/notifications/settings', {
+        cache: 'no-store',
+        headers: {Authorization: `Bearer ${auth.token}`},
+      });
+      if (res.status === 401) {
+        onLogout();
+        return;
+      }
+      if (!res.ok) return;
+      const data = await res.json().catch(() => ({}));
+      setNotifStatus({
+        configured: Boolean(data.configured),
+        source: data.source || 'none',
+        ntfyConfigured: Boolean(data.ntfyConfigured),
+        ntfyMasked: data.ntfyMasked ?? null,
+        telegramConfigured: Boolean(data.telegramConfigured),
+        telegramChatIdMasked: data.telegramChatIdMasked ?? null,
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  function generateRandomNtfyTopic() {
+    const bytes = new Uint8Array(6);
+    window.crypto.getRandomValues(bytes);
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    const topic = `danaf-alerts-${hex}`;
+    setNtfyTopicInput(topic);
+    setNotifMsg(null);
+  }
+
+  async function handleCopyNtfyTopic() {
+    if (!ntfyTopicInput.trim()) return;
+    try {
+      await navigator.clipboard.writeText(ntfyTopicInput.trim());
+      setCopiedTopic(true);
+      setTimeout(() => setCopiedTopic(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
+  async function handleSaveNotifications(e: React.FormEvent) {
+    e.preventDefault();
+    if (!auth.token) return;
+    setSavingNotif(true);
+    setNotifMsg(null);
+    try {
+      const res = await fetch('/api/notifications/settings', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${auth.token}`,
+        },
+        body: JSON.stringify({
+          ntfyTopic: ntfyTopicInput.trim(),
+          telegramBotToken: telegramTokenInput.trim(),
+          telegramChatId: telegramChatIdInput.trim(),
+        }),
+      });
+      if (res.status === 401) {
+        onLogout();
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setNotifMsg(data.error || (isAr ? 'تعذر حفظ إعدادات الإشعارات.' : 'Failed to save notification settings.'));
+        return;
+      }
+      setNotifStatus({
+        configured: Boolean(data.configured),
+        source: data.source || 'saved',
+        ntfyConfigured: Boolean(data.ntfyConfigured),
+        ntfyMasked: data.ntfyMasked ?? null,
+        telegramConfigured: Boolean(data.telegramConfigured),
+        telegramChatIdMasked: data.telegramChatIdMasked ?? null,
+      });
+      setNotifMsg(
+        isAr
+          ? 'تم حفظ قناة الإشعارات بنجاح! اضغط "إرسال إشعار تجريبي" للتأكد على هاتفك.'
+          : 'Notification channel saved. Send a test alert to verify on your phone.'
+      );
+    } finally {
+      setSavingNotif(false);
+    }
+  }
+
+  async function handleTestNotification() {
+    if (!auth.token) return;
+    setTestingNotif(true);
+    setNotifMsg(null);
+    try {
+      const res = await fetch('/api/notifications/test', {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${auth.token}`},
+      });
+      if (res.status === 401) {
+        onLogout();
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setNotifMsg(data.error || (isAr ? 'فشل إرسال الإشعار التجريبي.' : 'Test notification failed.'));
+        return;
+      }
+      setNotifMsg(
+        isAr
+          ? 'تم إرسال إشعار تجريبي الآن! تأكد من وصوله على تليفونك.'
+          : 'Test notification sent! Check your phone.'
+      );
+    } finally {
+      setTestingNotif(false);
     }
   }
 
@@ -520,6 +668,19 @@ export function OwnerDashboard({
           >
             <QrCode className="h-4 w-4" />
             <span>{isAr ? 'كود QR للموقع' : 'Website QR'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab('notifications')}
+            className={`flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors ${
+              tab === 'notifications'
+                ? 'bg-foreground-950 text-background-50'
+                : 'bg-background-50 text-foreground-700 hover:text-foreground-950'
+            }`}
+          >
+            <BellRing className="h-4 w-4 text-primary-500" />
+            <span>{isAr ? 'إشعارات الموبايل' : 'Phone Alerts'}</span>
           </button>
 
           <button
@@ -1116,6 +1277,173 @@ export function OwnerDashboard({
           {tab === 'qr' && (
             <div className="mx-auto max-w-lg">
               <QrCodePanel lang={lang} editable />
+            </div>
+          )}
+
+          {tab === 'notifications' && (
+            <div className="mx-auto max-w-2xl space-y-5">
+              <div className="rounded-xl border border-background-200 bg-background-100 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-foreground-950">
+                      {isAr ? 'تنبيهات فورية على الموبايل عند أي عرض سعر' : 'Instant Phone Quote Alerts'}
+                    </h3>
+                    <p className="mt-1 text-xs text-foreground-600">
+                      {notifStatus.configured
+                        ? isAr
+                          ? `مفعّل حالياً (${notifStatus.ntfyConfigured ? `ntfy: ${notifStatus.ntfyMasked}` : ''}${notifStatus.ntfyConfigured && notifStatus.telegramConfigured ? ' · ' : ''}${notifStatus.telegramConfigured ? `Telegram: ${notifStatus.telegramChatIdMasked}` : ''})`
+                          : `Active (${notifStatus.ntfyConfigured ? `ntfy: ${notifStatus.ntfyMasked}` : ''}${notifStatus.telegramConfigured ? ` Telegram: ${notifStatus.telegramChatIdMasked}` : ''})`
+                        : isAr
+                          ? 'غير مفعّل بعد — اتبع الخطوات بالأسفل لتستلم إشعاراً على تليفونك فور طلب أي عميل.'
+                          : 'Not configured yet — follow the steps below to receive push alerts on your phone.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleTestNotification}
+                    disabled={testingNotif || !notifStatus.configured}
+                    className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-primary-600 px-4 text-xs font-bold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>
+                      {testingNotif
+                        ? isAr
+                          ? 'جاري الإرسال...'
+                          : 'Sending...'
+                        : isAr
+                          ? 'إرسال إشعار تجريبي للموبايل'
+                          : 'Send Test Push'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 3-step quick guide */}
+              <div className="rounded-xl border border-primary-500/30 bg-primary-50/60 p-4 text-xs text-foreground-800">
+                <p className="font-bold text-foreground-950">
+                  {isAr ? 'أسرع طريقة مجانية في 30 ثانية (عبر تطبيق ntfy):' : 'Fastest Free Setup (via ntfy app):'}
+                </p>
+                <ol className="mt-2 list-inside list-decimal space-y-1.5 leading-6">
+                  <li>
+                    {isAr
+                      ? 'حمّل تطبيق "ntfy" المجاني على موبايلك (Google Play أو App Store).'
+                      : 'Install the free "ntfy" app on Android or iOS.'}
+                  </li>
+                  <li>
+                    {isAr
+                      ? 'اضغط "توليد كود قناة سري" بالأسفل وانسخه، ثم افتح التطبيق واضغط (+) والصق نفس الكود للاشتراك.'
+                      : 'Generate & copy a private topic below, then tap (+) inside the ntfy app and subscribe to it.'}
+                  </li>
+                  <li>
+                    {isAr
+                      ? 'احفظ الكود هنا — ولو موقعك على Vercel، ضيف نفس الكود في Environment Variables باسم NTFY_TOPIC عشان يفضل شغال بشكل دائم.'
+                      : 'Save here — and on Vercel, also add NTFY_TOPIC in Environment Variables for permanent delivery.'}
+                  </li>
+                </ol>
+              </div>
+
+              {notifStatus.source === 'env' ? (
+                <div className="rounded-xl border border-background-200 bg-background-50 p-4 text-xs leading-6 text-foreground-700">
+                  {isAr
+                    ? 'تم ضبط الإشعارات بنجاح عبر متغيرات البيئة في الخادم (Vercel / Secrets). اضغط "إرسال إشعار تجريبي للموبايل" بالأعلى للتأكد من وصول التنبيه.'
+                    : 'Notifications are configured securely via server Environment Variables. Click "Send Test Push" above to verify.'}
+                </div>
+              ) : (
+                <form
+                  onSubmit={handleSaveNotifications}
+                  className="space-y-4 rounded-xl border border-background-200 bg-background-50 p-4"
+                >
+                  <div>
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-bold text-foreground-800">
+                        {isAr ? 'كود قناة ntfy السري (NTFY_TOPIC)' : 'ntfy Secret Topic (NTFY_TOPIC)'}
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={generateRandomNtfyTopic}
+                          className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-background-300 bg-background-100 px-2.5 text-[11px] font-bold text-foreground-900 hover:border-foreground-950"
+                        >
+                          <Sparkles className="h-3 w-3 text-primary-600" />
+                          <span>{isAr ? 'توليد كود سري' : 'Generate Secret Topic'}</span>
+                        </button>
+                        {ntfyTopicInput.trim() && (
+                          <button
+                            type="button"
+                            onClick={handleCopyNtfyTopic}
+                            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-background-300 bg-background-100 px-2.5 text-[11px] font-bold text-foreground-900 hover:border-foreground-950"
+                          >
+                            <Copy className="h-3 w-3 text-primary-600" />
+                            <span>{copiedTopic ? (isAr ? 'تم النسخ' : 'Copied') : isAr ? 'نسخ' : 'Copy'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={ntfyTopicInput}
+                      onChange={(e) => setNtfyTopicInput(e.target.value)}
+                      placeholder="danaf-alerts-xxxxxxxxxxxx"
+                      className="h-10 w-full rounded-lg border border-background-300 bg-background-50 px-3 text-xs text-foreground-950 placeholder:text-foreground-400"
+                    />
+                  </div>
+
+                  <div className="border-t border-background-200 pt-3">
+                    <p className="mb-2 text-xs font-bold text-foreground-800">
+                      {isAr ? 'أو ربط بوت تليجرام (اختياري)' : 'Or Telegram Bot (Optional)'}
+                    </p>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-foreground-600">
+                          TELEGRAM_BOT_TOKEN
+                        </label>
+                        <input
+                          type="password"
+                          dir="ltr"
+                          value={telegramTokenInput}
+                          onChange={(e) => setTelegramTokenInput(e.target.value)}
+                          placeholder="123456789:AAH..."
+                          className="h-10 w-full rounded-lg border border-background-300 bg-background-50 px-3 text-xs text-foreground-950 placeholder:text-foreground-400"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-foreground-600">
+                          TELEGRAM_CHAT_ID
+                        </label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={telegramChatIdInput}
+                          onChange={(e) => setTelegramChatIdInput(e.target.value)}
+                          placeholder="123456789"
+                          className="h-10 w-full rounded-lg border border-background-300 bg-background-50 px-3 text-xs text-foreground-950 placeholder:text-foreground-400"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {notifMsg && <p className="text-xs font-semibold text-primary-700">{notifMsg}</p>}
+
+                  <button
+                    type="submit"
+                    disabled={savingNotif}
+                    className="h-10 cursor-pointer rounded-lg bg-foreground-950 px-5 text-xs font-bold text-background-50 transition-colors hover:bg-foreground-800 disabled:opacity-60"
+                  >
+                    {savingNotif
+                      ? isAr
+                        ? 'جاري الحفظ...'
+                        : 'Saving...'
+                      : isAr
+                        ? 'حفظ إعدادات الإشعارات'
+                        : 'Save Alert Settings'}
+                  </button>
+                </form>
+              )}
+
+              {notifStatus.source === 'env' && notifMsg && (
+                <p className="text-xs font-semibold text-primary-700">{notifMsg}</p>
+              )}
             </div>
           )}
 
