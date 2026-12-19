@@ -124,7 +124,8 @@ export function OwnerDashboard({
   // Mobile push notification state
   const [notifStatus, setNotifStatus] = useState<{
     configured: boolean;
-    source: 'env' | 'saved' | 'none';
+    source: 'env' | 'saved' | 'default' | 'none';
+    ephemeral: boolean;
     ntfyConfigured: boolean;
     ntfyMasked: string | null;
     telegramConfigured: boolean;
@@ -132,6 +133,7 @@ export function OwnerDashboard({
   }>({
     configured: false,
     source: 'none',
+    ephemeral: false,
     ntfyConfigured: false,
     ntfyMasked: null,
     telegramConfigured: false,
@@ -165,8 +167,10 @@ export function OwnerDashboard({
       if (!cloudOwnerVerified) setInquiries([]);
       return;
     }
-    void fetchInquiries();
-  }, [open, auth.token, firebaseAuthReady, cloudOwnerVerified]);
+    if (tab === 'inquiries' || tab === 'trash') {
+      void fetchInquiries();
+    }
+  }, [open, auth.token, firebaseAuthReady, cloudOwnerVerified, tab]);
 
   function showFeedback(message: string, isError = false) {
     setFeedbackIsError(isError);
@@ -277,12 +281,14 @@ export function OwnerDashboard({
       const list = await fetchInquiriesFromFirestore();
       setInquiries(list);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('Quota exceeded')) {
-        setFeedback(isAr ? 'تم الوصول للحد اليومي لقاعدة البيانات.' : 'Daily database quota exceeded.');
-      } else {
-        setInquiries([]);
-      }
+      showFeedback(
+        describeWriteError(
+          err,
+          'تعذر تحميل طلبات العملاء من قاعدة البيانات — تأكد من الاتصال وحساب المالك.',
+          'Could not load customer inquiries.'
+        ),
+        true
+      );
     } finally {
       setLoadingInquiries(false);
     }
@@ -304,6 +310,7 @@ export function OwnerDashboard({
       setNotifStatus({
         configured: Boolean(data.configured),
         source: data.source || 'none',
+        ephemeral: Boolean(data.ephemeral),
         ntfyConfigured: Boolean(data.ntfyConfigured),
         ntfyMasked: data.ntfyMasked ?? null,
         telegramConfigured: Boolean(data.telegramConfigured),
@@ -369,6 +376,7 @@ export function OwnerDashboard({
       setNotifStatus({
         configured: Boolean(data.configured),
         source: data.source || 'saved',
+        ephemeral: Boolean(data.ephemeral),
         ntfyConfigured: Boolean(data.ntfyConfigured),
         ntfyMasked: data.ntfyMasked ?? null,
         telegramConfigured: Boolean(data.telegramConfigured),
@@ -1231,6 +1239,22 @@ export function OwnerDashboard({
 
           {tab === 'inquiries' && (
             <div className="space-y-3">
+              {cloudOwnerVerified && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-foreground-600">
+                    {isAr ? `الطلبات الواردة (${activeInquiries.length})` : `Incoming Requests (${activeInquiries.length})`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void fetchInquiries()}
+                    disabled={loadingInquiries}
+                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-background-300 bg-background-50 px-3 text-xs font-semibold text-foreground-800 hover:border-foreground-950 disabled:opacity-60"
+                  >
+                    <RotateCcw className={`h-3.5 w-3.5 ${loadingInquiries ? 'animate-spin' : ''}`} />
+                    <span>{isAr ? 'تحديث' : 'Refresh'}</span>
+                  </button>
+                </div>
+              )}
               {!cloudOwnerVerified ? (
                 <div className="rounded-xl border border-background-200 bg-background-100 p-8 text-center">
                   <p className="text-sm font-bold text-foreground-800">
@@ -2012,6 +2036,24 @@ export function OwnerDashboard({
                   </button>
                 </div>
               </div>
+
+              {notifStatus.ephemeral && notifStatus.source === 'saved' && (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-50 p-4 text-xs leading-6 text-foreground-900">
+                  <p className="flex items-center gap-2 font-bold text-foreground-950">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                    <span>
+                      {isAr
+                        ? 'ملاحظة مهمة لنسخة Vercel (لماذا لا تصل الإشعارات دائماً؟)'
+                        : 'Important Vercel Note'}
+                    </span>
+                  </p>
+                  <p className="mt-1.5 text-foreground-800">
+                    {isAr
+                      ? 'على Vercel يتم مسح الملفات المؤقتة تلقائياً، لذا الحفظ من هذه الصفحة مؤقت فقط. لتصل إشعارات كل طلب جديد بشكل دائم، أضف المتغير NTFY_TOPIC (و/أو TELEGRAM_BOT_TOKEN و TELEGRAM_CHAT_ID) في Vercel → Settings → Environment Variables ثم اضغط Redeploy.'
+                      : 'Vercel wipes temporary files on cold starts. Add NTFY_TOPIC (and/or Telegram variables) in Vercel → Settings → Environment Variables, then Redeploy.'}
+                  </p>
+                </div>
+              )}
 
               {/* 3-step quick guide */}
               <div className="rounded-xl border border-primary-500/30 bg-primary-50/60 p-4 text-xs text-foreground-800">

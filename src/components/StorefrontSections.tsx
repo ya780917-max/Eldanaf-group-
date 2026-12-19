@@ -1455,14 +1455,21 @@ export function QuoteSection({
         message: message.trim(),
       };
 
-      await createInquiryInFirestore(payload);
+      const [cloudResult, apiResult] = await Promise.allSettled([
+        createInquiryInFirestore(payload),
+        fetch('/api/inquiries', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload),
+        }).then((r) => {
+          if (!r.ok) throw new Error(`API ${r.status}`);
+          return r;
+        }),
+      ]);
 
-      // Fire instant mobile notifications (ntfy / Telegram) via backend
-      await fetch('/api/inquiries', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(payload),
-      }).catch(() => {});
+      if (cloudResult.status === 'rejected' && apiResult.status === 'rejected') {
+        throw new Error('both_failed');
+      }
 
       const lines = [
         isAr ? 'طلب جديد من موقع الدنف جروب' : 'New Request — Danf Group',

@@ -131,11 +131,13 @@ function maskSecretValue(value: string): string {
   return `${trimmed.slice(0, 4)}••••••••${trimmed.slice(-4)}`;
 }
 
+const DEFAULT_NTFY_TOPIC = 'eldanaf-alerts-123456';
+
 function getEffectiveNotificationSettings(): {
   ntfyTopic: string | null;
   telegramBotToken: string | null;
   telegramChatId: string | null;
-  source: 'env' | 'saved' | 'none';
+  source: 'env' | 'saved' | 'default' | 'none';
 } {
   const envNtfy = process.env.NTFY_TOPIC?.trim() || '';
   const envTgToken = process.env.TELEGRAM_BOT_TOKEN?.trim() || '';
@@ -147,15 +149,6 @@ function getEffectiveNotificationSettings(): {
       ? {token: envTgToken, chatId: envTgChat}
       : null;
 
-  if (validEnvNtfy || validEnvTg) {
-    return {
-      ntfyTopic: validEnvNtfy,
-      telegramBotToken: validEnvTg?.token ?? null,
-      telegramChatId: validEnvTg?.chatId ?? null,
-      source: 'env',
-    };
-  }
-
   const saved = readJsonSafe<StoredNotificationSettings | null>(NOTIFICATIONS_FILE, null);
   const validSavedNtfy = isValidNtfyTopic(saved?.ntfyTopic)
     ? normalizeNtfyTopic(saved!.ntfyTopic)
@@ -165,9 +158,18 @@ function getEffectiveNotificationSettings(): {
       ? {token: saved!.telegramBotToken!.trim(), chatId: saved!.telegramChatId!.trim()}
       : null;
 
+  if (validEnvNtfy || validEnvTg) {
+    return {
+      ntfyTopic: validEnvNtfy ?? validSavedNtfy ?? DEFAULT_NTFY_TOPIC,
+      telegramBotToken: validEnvTg?.token ?? validSavedTg?.token ?? null,
+      telegramChatId: validEnvTg?.chatId ?? validSavedTg?.chatId ?? null,
+      source: 'env',
+    };
+  }
+
   if (validSavedNtfy || validSavedTg) {
     return {
-      ntfyTopic: validSavedNtfy,
+      ntfyTopic: validSavedNtfy ?? DEFAULT_NTFY_TOPIC,
       telegramBotToken: validSavedTg?.token ?? null,
       telegramChatId: validSavedTg?.chatId ?? null,
       source: 'saved',
@@ -175,10 +177,10 @@ function getEffectiveNotificationSettings(): {
   }
 
   return {
-    ntfyTopic: null,
+    ntfyTopic: DEFAULT_NTFY_TOPIC,
     telegramBotToken: null,
     telegramChatId: null,
-    source: 'none',
+    source: 'default',
   };
 }
 
@@ -939,6 +941,7 @@ export function createApiApp() {
     res.json({
       configured: effective.source !== 'none',
       source: effective.source,
+      ephemeral: IS_SERVERLESS,
       ntfyConfigured: Boolean(effective.ntfyTopic),
       ntfyMasked: effective.ntfyTopic ? maskSecretValue(effective.ntfyTopic) : null,
       telegramConfigured: Boolean(effective.telegramBotToken && effective.telegramChatId),
@@ -998,6 +1001,7 @@ export function createApiApp() {
       ok: true,
       configured: updated.source !== 'none',
       source: updated.source,
+      ephemeral: IS_SERVERLESS,
       ntfyConfigured: Boolean(updated.ntfyTopic),
       ntfyMasked: updated.ntfyTopic ? maskSecretValue(updated.ntfyTopic) : null,
       ntfyTopicCleaned: updated.ntfyTopic ?? null,

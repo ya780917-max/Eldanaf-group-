@@ -384,25 +384,80 @@ export async function clearAllFleetUnitsInFirestore(
   }
 }
 
+async function createInquiryViaRest(
+  docId: string,
+  fields: {
+    name: string;
+    phone: string;
+    requestType: 'inspection' | 'purchase';
+    company?: string;
+    email?: string;
+    model?: string;
+    preferredDate?: string;
+    message?: string;
+  }
+): Promise<void> {
+  const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents:commit?key=${firebaseConfig.apiKey}`;
+  const documentPath = `projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/inquiries/${docId}`;
+  const restFields: Record<string, {stringValue: string}> = {
+    name: {stringValue: fields.name},
+    phone: {stringValue: fields.phone},
+    requestType: {stringValue: fields.requestType},
+    status: {stringValue: 'new'},
+  };
+  if (fields.company) restFields.company = {stringValue: fields.company};
+  if (fields.email) restFields.email = {stringValue: fields.email};
+  if (fields.model) restFields.model = {stringValue: fields.model};
+  if (fields.preferredDate) restFields.preferredDate = {stringValue: fields.preferredDate};
+  if (fields.message) restFields.message = {stringValue: fields.message};
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      writes: [
+        {
+          update: {
+            name: documentPath,
+            fields: restFields,
+          },
+          updateTransforms: [
+            {fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME'},
+            {fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME'},
+          ],
+          currentDocument: {exists: false},
+        },
+      ],
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`REST inquiry create failed with status ${res.status}`);
+  }
+}
+
 export async function createInquiryInFirestore(input: CreateInquiryInput): Promise<string> {
   const colRef = collection(db, 'inquiries');
   const docRef = doc(colRef);
   const path = `inquiries/${docRef.id}`;
 
-  const payload: Record<string, unknown> = {
-    name: input.name.trim().slice(0, 120),
-    phone: input.phone.trim().slice(0, 30),
-    requestType: input.requestType === 'purchase' ? 'purchase' : 'inspection',
-    status: 'new',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
-
+  const name = input.name.trim().slice(0, 120);
+  const phone = input.phone.trim().slice(0, 30);
+  const requestType: 'inspection' | 'purchase' =
+    input.requestType === 'purchase' ? 'purchase' : 'inspection';
   const company = input.company?.trim().slice(0, 120);
   const email = input.email?.trim().slice(0, 120);
   const model = input.model?.trim().slice(0, 160);
   const preferredDate = input.preferredDate?.trim().slice(0, 40);
   const message = input.message?.trim().slice(0, 500);
+
+  const payload: Record<string, unknown> = {
+    name,
+    phone,
+    requestType,
+    status: 'new',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
 
   if (company) payload.company = company;
   if (email) payload.email = email;
@@ -414,32 +469,62 @@ export async function createInquiryInFirestore(input: CreateInquiryInput): Promi
     await setDoc(docRef, payload);
     return docRef.id;
   } catch (error) {
+    if (isTransientOfflineError(error)) {
+      try {
+        await createInquiryViaRest(docRef.id, {
+          name,
+          phone,
+          requestType,
+          company,
+          email,
+          model,
+          preferredDate,
+          message,
+        });
+        return docRef.id;
+      } catch {
+        // Fall through to structured error handler
+      }
+    }
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
 
 export async function fetchInquiriesFromFirestore(): Promise<FirestoreInquiry[]> {
   const path = 'inquiries';
+  const mapDoc = (d: {id: string; data: () => Record<string, unknown>}): FirestoreInquiry => {
+    const data = d.data();
+    return {
+      id: d.id,
+      name: typeof data.name === 'string' ? data.name : '',
+      company: typeof data.company === 'string' ? data.company : '',
+      phone: typeof data.phone === 'string' ? data.phone : '',
+      email: typeof data.email === 'string' ? data.email : '',
+      model: typeof data.model === 'string' ? data.model : '',
+      requestType: data.requestType === 'purchase' ? 'purchase' : 'inspection',
+      preferredDate: typeof data.preferredDate === 'string' ? data.preferredDate : '',
+      message: typeof data.message === 'string' ? data.message : '',
+      status: (data.status as FirestoreInquiry['status']) || 'new',
+      createdAt: formatTimestamp(data.createdAt),
+    };
+  };
+
   try {
     const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
     const snap = await getDocs(q);
-    return snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        name: typeof data.name === 'string' ? data.name : '',
-        company: typeof data.company === 'string' ? data.company : '',
-        phone: typeof data.phone === 'string' ? data.phone : '',
-        email: typeof data.email === 'string' ? data.email : '',
-        model: typeof data.model === 'string' ? data.model : '',
-        requestType: data.requestType === 'purchase' ? 'purchase' : 'inspection',
-        preferredDate: typeof data.preferredDate === 'string' ? data.preferredDate : '',
-        message: typeof data.message === 'string' ? data.message : '',
-        status: (data.status as FirestoreInquiry['status']) || 'new',
-        createdAt: formatTimestamp(data.createdAt),
-      };
-    });
+    return snap.docs.map(mapDoc);
   } catch (error) {
+    const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+    if (msg.includes('index') || msg.includes('failed-precondition')) {
+      try {
+        const fallbackSnap = await getDocs(query(collection(db, path), limit(200)));
+        return fallbackSnap.docs
+          .map(mapDoc)
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      } catch {
+        // Fall through
+      }
+    }
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
