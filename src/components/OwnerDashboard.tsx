@@ -2008,8 +2008,8 @@ export function OwnerDashboard({
                     <p className="mt-1 text-xs text-foreground-600">
                       {notifStatus.configured
                         ? isAr
-                          ? `مفعّل حالياً (${notifStatus.ntfyConfigured ? `ntfy: ${notifStatus.ntfyMasked}` : ''}${notifStatus.ntfyConfigured && notifStatus.telegramConfigured ? ' · ' : ''}${notifStatus.telegramConfigured ? `Telegram: ${notifStatus.telegramChatIdMasked}` : ''})`
-                          : `Active (${notifStatus.ntfyConfigured ? `ntfy: ${notifStatus.ntfyMasked}` : ''}${notifStatus.telegramConfigured ? ` Telegram: ${notifStatus.telegramChatIdMasked}` : ''})`
+                          ? `مفعّل حالياً${notifStatus.source === 'default' ? ' (ثابت ودائم على AI Studio و Vercel)' : ''} (${notifStatus.ntfyConfigured ? `ntfy: ${notifStatus.ntfyMasked}` : ''}${notifStatus.ntfyConfigured && notifStatus.telegramConfigured ? ' · ' : ''}${notifStatus.telegramConfigured ? `Telegram: ${notifStatus.telegramChatIdMasked}` : ''})`
+                          : `Active${notifStatus.source === 'default' ? ' (permanent on AI Studio & Vercel)' : ''} (${notifStatus.ntfyConfigured ? `ntfy: ${notifStatus.ntfyMasked}` : ''}${notifStatus.telegramConfigured ? ` Telegram: ${notifStatus.telegramChatIdMasked}` : ''})`
                         : isAr
                           ? 'غير مفعّل بعد — اتبع الخطوات بالأسفل لتستلم إشعاراً على تليفونك فور طلب أي عميل.'
                           : 'Not configured yet — follow the steps below to receive push alerts on your phone.'}

@@ -41,7 +41,10 @@ function initDb(): Firestore {
 export const db = initDb();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({prompt: 'select_account'});
+googleProvider.setCustomParameters({
+  prompt: 'select_account',
+  login_hint: OWNER_EMAIL,
+});
 
 export async function signInWithGoogle() {
   return signInWithPopup(auth, googleProvider);

@@ -930,9 +930,13 @@ export function createApiApp() {
     };
 
     list.unshift(entry);
-    writeJsonAtomic(INQUIRIES_FILE, list.slice(0, 500));
-    await dispatchOwnerNotifications(entry);
-    res.status(201).json({ok: true, id: entry.id});
+    try {
+      writeJsonAtomic(INQUIRIES_FILE, list.slice(0, 500));
+    } catch {
+      // Serverless /tmp write failure must never block push notifications
+    }
+    const notifyResults = await dispatchOwnerNotifications(entry);
+    res.status(201).json({ok: true, id: entry.id, notifications: notifyResults});
   });
 
   // Protected: owner mobile push notification settings & testing
