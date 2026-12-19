@@ -9,6 +9,7 @@ import {
   ClipboardList,
   Cloud,
   Copy,
+  ExternalLink,
   ImagePlus,
   KeyRound,
   LogOut,
@@ -38,6 +39,7 @@ import {
   MAX_UNIT_IMAGES,
   addFleetUnitInFirestore,
   clearAllFleetUnitsInFirestore,
+  deleteFleetUnitInFirestore,
   deleteInquiryFromFirestore,
   emptyRejectedInquiriesInFirestore,
   fetchInquiriesFromFirestore,
@@ -93,6 +95,9 @@ export function OwnerDashboard({
   const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
   const [loadingInquiries, setLoadingInquiries] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedbackIsError, setFeedbackIsError] = useState(false);
+  const [unauthorizedHost, setUnauthorizedHost] = useState<string | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
 
   // New unit state
@@ -138,6 +143,7 @@ export function OwnerDashboard({
   const [savingNotif, setSavingNotif] = useState(false);
   const [testingNotif, setTestingNotif] = useState(false);
   const [notifMsg, setNotifMsg] = useState<string | null>(null);
+  const [notifIsError, setNotifIsError] = useState(false);
   const [copiedTopic, setCopiedTopic] = useState(false);
 
   // Security update state
@@ -162,45 +168,96 @@ export function OwnerDashboard({
     void fetchInquiries();
   }, [open, auth.token, firebaseAuthReady, cloudOwnerVerified]);
 
+  function showFeedback(message: string, isError = false) {
+    setFeedbackIsError(isError);
+    setFeedback(message);
+  }
+
+  function describeWriteError(err: unknown, fallbackAr: string, fallbackEn: string): string {
+    const raw = err instanceof Error ? err.message : String(err || '');
+    if (raw.includes('Quota exceeded')) {
+      return isAr
+        ? 'تم استهلاك الحد اليومي المجاني لقاعدة البيانات.'
+        : 'Daily database quota exceeded.';
+    }
+    if (raw.includes('permission-denied') || raw.includes('insufficient permissions')) {
+      return isAr
+        ? `مرفوض من قاعدة البيانات — تأكد أنك مسجل بحساب المالك (${OWNER_EMAIL}).`
+        : `Permission denied — ensure you are signed in as ${OWNER_EMAIL}.`;
+    }
+    if (raw.includes('offline') || raw.includes('unavailable')) {
+      return isAr
+        ? 'لا يوجد اتصال مستقر بقاعدة البيانات حالياً — تأكد من الإنترنت وحاول مرة أخرى.'
+        : 'Database currently unreachable — check your connection and retry.';
+    }
+    if (raw.includes('invalid-argument') || raw.includes('exceeds the maximum allowed size')) {
+      return isAr
+        ? 'حجم البيانات أو الصور كبير جداً — جرب صوراً أقل أو أصغر.'
+        : 'Payload or images too large — try fewer or smaller photos.';
+    }
+    return isAr ? fallbackAr : fallbackEn;
+  }
+
+  async function handleCopyDomain(host: string) {
+    try {
+      await navigator.clipboard.writeText(host);
+      setCopiedDomain(true);
+      setTimeout(() => setCopiedDomain(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
   async function handleConnectGoogleOwner(): Promise<boolean> {
     setConnectingCloud(true);
     setCloudAuthError(null);
+    setUnauthorizedHost(null);
     try {
       const cred = await signInWithGoogle();
       if (!isAuthorizedOwnerUser(cred.user)) {
         const signedEmail = cred.user?.email || '';
-        setCloudAuthError(
-          isAr
-            ? `الحساب المسجل (${signedEmail}) ليس حساب المالك المصرّح به (${OWNER_EMAIL}). يرجى اختيار حساب جوجل الخاص بالمالك.`
-            : `Signed in as ${signedEmail}. Please sign in with the authorized owner email (${OWNER_EMAIL}).`
-        );
+        const msg = isAr
+          ? `الحساب المسجل (${signedEmail}) ليس حساب المالك المصرّح به (${OWNER_EMAIL}). يرجى اختيار حساب جوجل الخاص بالمالك.`
+          : `Signed in as ${signedEmail}. Please sign in with the authorized owner email (${OWNER_EMAIL}).`;
+        setCloudAuthError(msg);
+        showFeedback(msg, true);
         return false;
       }
-      setFeedback(
+      showFeedback(
         isAr
-          ? 'تم تفعيل الحفظ السحابي الدائم! كل التعديلات والحذف الآن محفوظة نهائياً.'
-          : 'Permanent cloud storage connected!'
+          ? 'تم تفعيل الحفظ السحابي الدائم! كل الإضافات والحذف الآن محفوظة نهائياً.'
+          : 'Permanent cloud storage connected!',
+        false
       );
       return true;
     } catch (err: unknown) {
       const code = typeof err === 'object' && err && 'code' in err ? String((err as {code?: unknown}).code) : '';
       if (code === 'auth/unauthorized-domain') {
-        const host = typeof window !== 'undefined' ? window.location.hostname : '';
-        setCloudAuthError(
-          isAr
-            ? `يرجى إضافة الدومين (${host}) داخل Firebase Console → Authentication → Settings → Authorized domains ثم المحاولة مرة أخرى.`
-            : `Add domain (${host}) in Firebase Console → Authentication → Settings → Authorized domains.`
-        );
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'eldanaf-group.vercel.app';
+        const msg = isAr
+          ? `الدومين (${host}) غير مضاف في إعدادات تسجيل الدخول بـ Firebase — أضفه في Authorized domains ليشتغل الإضافة والحذف على Vercel.`
+          : `Domain (${host}) is not listed in Firebase Authorized domains.`;
+        setUnauthorizedHost(host);
+        setCloudAuthError(msg);
+        showFeedback(msg, true);
       } else if (code === 'auth/popup-blocked') {
-        setCloudAuthError(
-          isAr
-            ? 'المتصفح منع نافذة جوجل المنبثقة — اسمح بـ Popups لهذا الموقع ثم أعد المحاولة.'
-            : 'Popup blocked by browser. Please allow popups and retry.'
-        );
+        const msg = isAr
+          ? 'المتصفح منع نافذة تسجيل دخول جوجل — اسمح بـ Popups لهذا الموقع ثم أعد المحاولة.'
+          : 'Popup blocked by browser. Please allow popups and retry.';
+        setCloudAuthError(msg);
+        showFeedback(msg, true);
+      } else if (code === 'auth/network-request-failed') {
+        const msg = isAr
+          ? 'تعذر الاتصال بخدمة تسجيل دخول جوجل — تحقق من الإنترنت وحاول مرة أخرى.'
+          : 'Network error connecting to Google Sign-In.';
+        setCloudAuthError(msg);
+        showFeedback(msg, true);
       } else if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
-        setCloudAuthError(
-          isAr ? 'تعذر ربط حساب جوجل، حاول مرة أخرى.' : 'Could not sign in with Google.'
-        );
+        const msg = isAr
+          ? `تعذر ربط حساب جوجل${code ? ` (${code})` : ''}، حاول مرة أخرى.`
+          : `Could not sign in with Google${code ? ` (${code})` : ''}.`;
+        setCloudAuthError(msg);
+        showFeedback(msg, true);
       }
       return false;
     } finally {
@@ -282,6 +339,7 @@ export function OwnerDashboard({
     if (!auth.token) return;
     setSavingNotif(true);
     setNotifMsg(null);
+    setNotifIsError(false);
     try {
       const res = await fetch('/api/notifications/settings', {
         method: 'POST',
@@ -301,8 +359,12 @@ export function OwnerDashboard({
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        setNotifIsError(true);
         setNotifMsg(data.error || (isAr ? 'تعذر حفظ إعدادات الإشعارات.' : 'Failed to save notification settings.'));
         return;
+      }
+      if (typeof data.ntfyTopicCleaned === 'string' && data.ntfyTopicCleaned) {
+        setNtfyTopicInput(data.ntfyTopicCleaned);
       }
       setNotifStatus({
         configured: Boolean(data.configured),
@@ -312,6 +374,7 @@ export function OwnerDashboard({
         telegramConfigured: Boolean(data.telegramConfigured),
         telegramChatIdMasked: data.telegramChatIdMasked ?? null,
       });
+      setNotifIsError(false);
       setNotifMsg(
         isAr
           ? 'تم حفظ قناة الإشعارات بنجاح! اضغط "إرسال إشعار تجريبي" للتأكد على هاتفك.'
@@ -326,10 +389,19 @@ export function OwnerDashboard({
     if (!auth.token) return;
     setTestingNotif(true);
     setNotifMsg(null);
+    setNotifIsError(false);
     try {
       const res = await fetch('/api/notifications/test', {
         method: 'POST',
-        headers: {Authorization: `Bearer ${auth.token}`},
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${auth.token}`,
+        },
+        body: JSON.stringify({
+          ntfyTopic: ntfyTopicInput.trim(),
+          telegramBotToken: telegramTokenInput.trim(),
+          telegramChatId: telegramChatIdInput.trim(),
+        }),
       });
       if (res.status === 401) {
         onLogout();
@@ -337,13 +409,23 @@ export function OwnerDashboard({
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        setNotifIsError(true);
         setNotifMsg(data.error || (isAr ? 'فشل إرسال الإشعار التجريبي.' : 'Test notification failed.'));
         return;
       }
+      if (typeof data.ntfyTopicCleaned === 'string' && data.ntfyTopicCleaned) {
+        setNtfyTopicInput(data.ntfyTopicCleaned);
+        setNotifStatus((prev) => ({
+          ...prev,
+          configured: true,
+          ntfyConfigured: true,
+        }));
+      }
+      setNotifIsError(false);
       setNotifMsg(
         isAr
-          ? 'تم إرسال إشعار تجريبي الآن! تأكد من وصوله على تليفونك.'
-          : 'Test notification sent! Check your phone.'
+          ? 'تم إرسال الإشعار التجريبي الآن إلى ntfy! افتح التطبيق على تليفونك وتأكد من الاشتراك بنفس الكود بالضبط.'
+          : 'Test notification sent! Make sure your ntfy app is subscribed to this exact topic.'
       );
     } finally {
       setTestingNotif(false);
@@ -675,6 +757,36 @@ export function OwnerDashboard({
     }
   }
 
+  async function handleDeleteUnit(unit: TruckUnit) {
+    if (!auth.token) return;
+    const ok = await ensureCloudVerified();
+    if (!ok) return;
+
+    setDeletingUnitId(unit.id);
+    setFeedback(null);
+    try {
+      await deleteFleetUnitInFirestore(unit.id, unit.isCustom);
+      showFeedback(
+        isAr
+          ? 'تم حذف الوحدة نهائياً من قاعدة البيانات ولن تعود عند تحديث الصفحة.'
+          : 'Unit permanently removed from cloud database.',
+        false
+      );
+      await onRefreshFleet();
+    } catch (err: unknown) {
+      showFeedback(
+        describeWriteError(
+          err,
+          'تعذر حذف الوحدة — تأكد من ربط حساب جوجل المالك.',
+          'Could not delete unit.'
+        ),
+        true
+      );
+    } finally {
+      setDeletingUnitId(null);
+    }
+  }
+
   async function updateUnitOverride(
     id: string,
     patch: {
@@ -692,23 +804,26 @@ export function OwnerDashboard({
     if (patch.deleted) setDeletingUnitId(id);
     try {
       await updateFleetUnitInFirestore(id, patch);
-      setFeedback(
+      showFeedback(
         patch.deleted
           ? isAr
             ? 'تم حذف الوحدة نهائياً من قاعدة البيانات ولن تعود عند تحديث الصفحة.'
             : 'Unit permanently removed from cloud database.'
           : isAr
             ? 'تم حفظ تعديل الوحدة نهائياً.'
-            : 'Unit saved permanently.'
+            : 'Unit saved permanently.',
+        false
       );
       await onRefreshFleet();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('Quota exceeded')) {
-        setFeedback(isAr ? 'تم استهلاك الحد اليومي المجاني لقاعدة البيانات.' : 'Daily database quota exceeded.');
-      } else {
-        setFeedback(isAr ? 'تعذر حفظ التعديل — تأكد من ربط حساب جوجل المالك.' : 'Could not save update.');
-      }
+      showFeedback(
+        describeWriteError(
+          err,
+          'تعذر حفظ التعديل — تأكد من ربط حساب جوجل المالك.',
+          'Could not save update.'
+        ),
+        true
+      );
     } finally {
       if (patch.deleted) setDeletingUnitId(null);
     }
@@ -716,14 +831,21 @@ export function OwnerDashboard({
 
   async function handleAddUnit(e: React.FormEvent) {
     e.preventDefault();
-    if (!auth.token || !newNameAr.trim()) return;
+    if (!auth.token) return;
+    if (!newNameAr.trim()) {
+      showFeedback(isAr ? 'اكتب اسم الوحدة أولاً قبل الإضافة.' : 'Enter the unit name first.', true);
+      return;
+    }
     const ok = await ensureCloudVerified();
     if (!ok) return;
 
     const yearNum = Number(newYear);
     const priceNum = Number(newPrice);
     if (!Number.isFinite(yearNum) || yearNum < 1990 || yearNum > 2035 || !Number.isFinite(priceNum) || priceNum <= 0) {
-      setFeedback(isAr ? 'تأكد من إدخال سنة الصنع (1990-2035) والسعر بشكل صحيح.' : 'Enter valid year and price.');
+      showFeedback(
+        isAr ? 'تأكد من إدخال سنة الصنع (1990-2035) والسعر بشكل صحيح.' : 'Enter valid year and price.',
+        true
+      );
       return;
     }
 
@@ -756,15 +878,20 @@ export function OwnerDashboard({
       setNewNameAr('');
       setNewImages([]);
       setNewImageUrlDraft('');
-      setFeedback(isAr ? 'تمت إضافة الوحدة وحفظها نهائياً في المعرض.' : 'Unit added and saved permanently.');
+      showFeedback(
+        isAr ? 'تمت إضافة الوحدة وحفظها نهائياً في المعرض.' : 'Unit added and saved permanently.',
+        false
+      );
       await onRefreshFleet();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('Quota exceeded')) {
-        setFeedback(isAr ? 'تم استهلاك الحد اليومي المجاني لقاعدة البيانات.' : 'Daily database quota exceeded.');
-      } else {
-        setFeedback(isAr ? 'تعذر إضافة الوحدة — تأكد من ربط حساب جوجل المالك.' : 'Could not add unit.');
-      }
+      showFeedback(
+        describeWriteError(
+          err,
+          'تعذر إضافة الوحدة — تأكد من ربط حساب جوجل المالك.',
+          'Could not add unit.'
+        ),
+        true
+      );
     } finally {
       setSavingUnit(false);
     }
@@ -777,12 +904,22 @@ export function OwnerDashboard({
 
     setFeedback(null);
     try {
-      await clearAllFleetUnitsInFirestore(fleet.map((u) => u.id));
+      await clearAllFleetUnitsInFirestore(fleet.map((u) => ({id: u.id, isCustom: u.isCustom})));
       setConfirmClearAll(false);
-      setFeedback(isAr ? 'تم حذف جميع الوحدات الحالية نهائياً ولن تعود مرة أخرى.' : 'All current units permanently cleared.');
+      showFeedback(
+        isAr ? 'تم حذف جميع الوحدات الحالية نهائياً ولن تعود مرة أخرى.' : 'All current units permanently cleared.',
+        false
+      );
       await onRefreshFleet();
-    } catch {
-      setFeedback(isAr ? 'تعذر حذف الوحدات — تأكد من ربط حساب جوجل المالك.' : 'Could not clear units.');
+    } catch (err: unknown) {
+      showFeedback(
+        describeWriteError(
+          err,
+          'تعذر حذف الوحدات — تأكد من ربط حساب جوجل المالك.',
+          'Could not clear units.'
+        ),
+        true
+      );
     }
   }
 
@@ -963,6 +1100,71 @@ export function OwnerDashboard({
           </button>
         </div>
 
+        {/* Sticky always-visible feedback & unauthorized-domain bar (never scrolls out of sight) */}
+        {(feedback || unauthorizedHost) && (
+          <div className="border-b border-background-200 bg-background-50 px-5 py-2.5">
+            {feedback && (
+              <div
+                role="alert"
+                className={`flex items-start justify-between gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold ${
+                  feedbackIsError
+                    ? 'border-accent-600/40 bg-accent-50 text-accent-900'
+                    : 'border-primary-500/40 bg-primary-50 text-foreground-900'
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  {feedbackIsError ? (
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent-700" />
+                  ) : (
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary-600" />
+                  )}
+                  <div className="space-y-2">
+                    <p className="leading-5">{feedback}</p>
+                    {unauthorizedHost && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyDomain(unauthorizedHost)}
+                          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-background-300 bg-background-50 px-2.5 text-[11px] font-bold text-foreground-900 hover:border-foreground-950"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>
+                            {copiedDomain
+                              ? isAr
+                                ? 'تم النسخ!'
+                                : 'Copied!'
+                              : `${isAr ? 'نسخ الدومين' : 'Copy'}: ${unauthorizedHost}`}
+                          </span>
+                        </button>
+                        <a
+                          href="https://console.firebase.google.com/project/data-simplicity-kvg3r/authentication/settings"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-foreground-950 px-2.5 text-[11px] font-bold text-background-50 hover:bg-foreground-800"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5 text-primary-400" />
+                          <span>{isAr ? 'فتح إعدادات Firebase' : 'Open Firebase Settings'}</span>
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFeedback(null);
+                    setFeedbackIsError(false);
+                  }}
+                  aria-label={isAr ? 'إغلاق التنبيه' : 'Dismiss'}
+                  className="cursor-pointer text-foreground-500 hover:text-foreground-900"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto p-5">
           {(tab === 'inquiries' || tab === 'trash' || tab === 'fleet') && (
@@ -979,8 +1181,8 @@ export function OwnerDashboard({
                       </p>
                       <p className="leading-5 text-foreground-700">
                         {isAr
-                          ? `لتثبيت حذف العربيات أو تعديلها نهائياً على Vercel وعدم عودتها مرة أخرى، اضغط لربط حساب المالك (${OWNER_EMAIL}) مرة واحدة.`
-                          : `Sign in once with (${OWNER_EMAIL}) so vehicle deletions and updates persist permanently on Vercel.`}
+                          ? `لتثبيت إضافة وحذف العربيات نهائياً على Vercel، اضغط لربط حساب المالك (${OWNER_EMAIL}) مرة واحدة.`
+                          : `Sign in once with (${OWNER_EMAIL}) so vehicle additions and deletions persist permanently on Vercel.`}
                       </p>
                       {cloudAuthError && (
                         <p className="font-semibold text-accent-700">{cloudAuthError}</p>
@@ -1024,23 +1226,6 @@ export function OwnerDashboard({
                   </button>
                 </div>
               )}
-            </div>
-          )}
-
-          {feedback && (
-            <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-primary-500/40 bg-primary-50 px-4 py-2.5 text-xs font-semibold text-foreground-900">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-primary-600" />
-                <span>{feedback}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setFeedback(null)}
-                aria-label={isAr ? 'إغلاق التنبيه' : 'Dismiss'}
-                className="cursor-pointer text-foreground-500 hover:text-foreground-900"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
             </div>
           )}
 
@@ -1666,7 +1851,7 @@ export function OwnerDashboard({
                           <button
                             type="button"
                             disabled={deletingUnitId === unit.id}
-                            onClick={() => updateUnitOverride(unit.id, {deleted: true})}
+                            onClick={() => void handleDeleteUnit(unit)}
                             title={isAr ? 'حذف الوحدة نهائياً' : 'Delete unit permanently'}
                             className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-background-300 text-accent-700 hover:bg-accent-600/10 disabled:opacity-50"
                           >
@@ -1809,7 +1994,9 @@ export function OwnerDashboard({
                   <button
                     type="button"
                     onClick={handleTestNotification}
-                    disabled={testingNotif || !notifStatus.configured}
+                    disabled={
+                      testingNotif || (!notifStatus.configured && !ntfyTopicInput.trim() && !(telegramTokenInput.trim() && telegramChatIdInput.trim()))
+                    }
                     className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-primary-600 px-4 text-xs font-bold text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Send className="h-3.5 w-3.5" />
@@ -1892,9 +2079,14 @@ export function OwnerDashboard({
                       dir="ltr"
                       value={ntfyTopicInput}
                       onChange={(e) => setNtfyTopicInput(e.target.value)}
-                      placeholder="danaf-alerts-xxxxxxxxxxxx"
+                      placeholder="danaf-alerts-xxxxxxxxxxxx  أو  https://ntfy.sh/..."
                       className="h-10 w-full rounded-lg border border-background-300 bg-background-50 px-3 text-xs text-foreground-950 placeholder:text-foreground-400"
                     />
+                    <p className="mt-1 text-[11px] text-foreground-500">
+                      {isAr
+                        ? 'يمكنك كتابة اسم القناة أو لصق رابطها من تطبيق ntfy (سيتم تنظيفه تلقائياً).'
+                        : 'Paste either the topic name or the full ntfy.sh link — it will be cleaned automatically.'}
+                    </p>
                   </div>
 
                   <div className="border-t border-background-200 pt-3">
@@ -1931,7 +2123,11 @@ export function OwnerDashboard({
                     </div>
                   </div>
 
-                  {notifMsg && <p className="text-xs font-semibold text-primary-700">{notifMsg}</p>}
+                  {notifMsg && (
+                    <p className={`text-xs font-semibold ${notifIsError ? 'text-accent-700' : 'text-emerald-700'}`}>
+                      {notifMsg}
+                    </p>
+                  )}
 
                   <button
                     type="submit"
@@ -1950,7 +2146,9 @@ export function OwnerDashboard({
               )}
 
               {notifStatus.source === 'env' && notifMsg && (
-                <p className="text-xs font-semibold text-primary-700">{notifMsg}</p>
+                <p className={`text-xs font-semibold ${notifIsError ? 'text-accent-700' : 'text-emerald-700'}`}>
+                  {notifMsg}
+                </p>
               )}
             </div>
           )}

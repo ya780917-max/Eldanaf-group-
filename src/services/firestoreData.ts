@@ -332,15 +332,14 @@ export async function updateFleetUnitInFirestore(
   }
 }
 
-export async function clearAllFleetUnitsInFirestore(ids: string[]): Promise<void> {
-  const path = 'fleetUnits';
-  if (ids.length === 0) return;
-
+export async function deleteFleetUnitInFirestore(rawId: string, isCustom?: boolean): Promise<void> {
+  const id = sanitizeDocId(rawId);
+  const path = `fleetUnits/${id}`;
   try {
-    const batch = writeBatch(db);
-    for (const rawId of ids) {
-      const id = sanitizeDocId(rawId);
-      batch.set(
+    if (isCustom) {
+      await deleteDoc(doc(db, 'fleetUnits', id));
+    } else {
+      await setDoc(
         doc(db, 'fleetUnits', id),
         {
           id,
@@ -349,6 +348,35 @@ export async function clearAllFleetUnitsInFirestore(ids: string[]): Promise<void
         },
         {merge: true}
       );
+    }
+  } catch (error) {
+    handleFirestoreError(error, isCustom ? OperationType.DELETE : OperationType.WRITE, path);
+  }
+}
+
+export async function clearAllFleetUnitsInFirestore(
+  units: Array<{id: string; isCustom?: boolean}>
+): Promise<void> {
+  const path = 'fleetUnits';
+  if (units.length === 0) return;
+
+  try {
+    const batch = writeBatch(db);
+    for (const unit of units) {
+      const id = sanitizeDocId(unit.id);
+      if (unit.isCustom) {
+        batch.delete(doc(db, 'fleetUnits', id));
+      } else {
+        batch.set(
+          doc(db, 'fleetUnits', id),
+          {
+            id,
+            deleted: true,
+            updatedAt: serverTimestamp(),
+          },
+          {merge: true}
+        );
+      }
     }
     await batch.commit();
   } catch (error) {

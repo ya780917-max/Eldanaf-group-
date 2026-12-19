@@ -102,8 +102,19 @@ interface StoredNotificationSettings {
 
 const checkNotificationTestRateLimit = createRateLimiter(6, 5 * 60 * 1000);
 
+function normalizeNtfyTopic(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  let s = raw.trim();
+  s = s.replace(/^https?:\/\/(www\.)?ntfy\.sh\/+/i, '');
+  s = s.replace(/^ntfy\.sh\/+/i, '');
+  s = s.replace(/^\/+|\/+$/g, '');
+  s = s.trim();
+  return s;
+}
+
 function isValidNtfyTopic(topic: unknown): topic is string {
-  return typeof topic === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(topic.trim());
+  const cleaned = normalizeNtfyTopic(topic);
+  return /^[A-Za-z0-9._-]{3,64}$/.test(cleaned);
 }
 
 function isValidTelegramToken(token: unknown): token is string {
@@ -130,7 +141,7 @@ function getEffectiveNotificationSettings(): {
   const envTgToken = process.env.TELEGRAM_BOT_TOKEN?.trim() || '';
   const envTgChat = process.env.TELEGRAM_CHAT_ID?.trim() || '';
 
-  const validEnvNtfy = isValidNtfyTopic(envNtfy) ? envNtfy : null;
+  const validEnvNtfy = isValidNtfyTopic(envNtfy) ? normalizeNtfyTopic(envNtfy) : null;
   const validEnvTg =
     isValidTelegramToken(envTgToken) && isValidTelegramChatId(envTgChat)
       ? {token: envTgToken, chatId: envTgChat}
@@ -146,7 +157,9 @@ function getEffectiveNotificationSettings(): {
   }
 
   const saved = readJsonSafe<StoredNotificationSettings | null>(NOTIFICATIONS_FILE, null);
-  const validSavedNtfy = isValidNtfyTopic(saved?.ntfyTopic) ? saved!.ntfyTopic!.trim() : null;
+  const validSavedNtfy = isValidNtfyTopic(saved?.ntfyTopic)
+    ? normalizeNtfyTopic(saved!.ntfyTopic)
+    : null;
   const validSavedTg =
     isValidTelegramToken(saved?.telegramBotToken) && isValidTelegramChatId(saved?.telegramChatId)
       ? {token: saved!.telegramBotToken!.trim(), chatId: saved!.telegramChatId!.trim()}
@@ -177,19 +190,34 @@ function toWhatsappDigits(phone: string): string {
   return normalized.replace(/[^\d]/g, '');
 }
 
-async function dispatchOwnerNotifications(entry: StoredInquiry): Promise<{
+async function dispatchOwnerNotifications(
+  entry: StoredInquiry,
+  override?: {
+    ntfyTopic?: string | null;
+    telegramBotToken?: string | null;
+    telegramChatId?: string | null;
+  }
+): Promise<{
   ntfy?: 'sent' | 'failed';
+  ntfyError?: string;
   telegram?: 'sent' | 'failed';
 }> {
-  const settings = getEffectiveNotificationSettings();
-  if (settings.source === 'none') return {};
+  const effective = getEffectiveNotificationSettings();
+  const settings = {
+    ntfyTopic: override?.ntfyTopic ?? effective.ntfyTopic,
+    telegramBotToken: override?.telegramBotToken ?? effective.telegramBotToken,
+    telegramChatId: override?.telegramChatId ?? effective.telegramChatId,
+  };
+  if (!settings.ntfyTopic && !(settings.telegramBotToken && settings.telegramChatId)) {
+    return {};
+  }
 
   const typeLabel = entry.requestType === 'purchase' ? 'حجز شراء' : 'طلب معاينة وعرض سعر';
   const waDigits = toWhatsappDigits(entry.phone);
   const waUrl = waDigits ? `https://wa.me/${waDigits}` : '';
 
   const textLines = [
-    `العميل: ${entry.name} (${entry.company})`,
+    `العميل: ${entry.name}${entry.company ? ` (${entry.company})` : ''}`,
     `الهاتف: ${entry.phone}`,
     `الوحدة: ${entry.model}`,
     `النوع: ${typeLabel}`,
@@ -198,7 +226,7 @@ async function dispatchOwnerNotifications(entry: StoredInquiry): Promise<{
   ];
   const bodyText = textLines.join('\n');
 
-  const results: {ntfy?: 'sent' | 'failed'; telegram?: 'sent' | 'failed'} = {};
+  const results: {ntfy?: 'sent' | 'failed'; ntfyError?: string; telegram?: 'sent' | 'failed'} = {};
   const tasks: Promise<void>[] = [];
 
   if (settings.ntfyTopic) {
@@ -209,7 +237,7 @@ async function dispatchOwnerNotifications(entry: StoredInquiry): Promise<{
           const res = await fetch('https://ntfy.sh', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            signal: AbortSignal.timeout(4000),
+            signal: AbortSignal.timeout(8000),
             body: JSON.stringify({
               topic,
               title: `طلب جديد — ${entry.name}`,
@@ -229,9 +257,15 @@ async function dispatchOwnerNotifications(entry: StoredInquiry): Promise<{
                 : {}),
             }),
           });
-          results.ntfy = res.ok ? 'sent' : 'failed';
-        } catch {
+          if (res.ok) {
+            results.ntfy = 'sent';
+          } else {
+            results.ntfy = 'failed';
+            results.ntfyError = `ntfy HTTP ${res.status}`;
+          }
+        } catch (err) {
           results.ntfy = 'failed';
+          results.ntfyError = err instanceof Error ? err.message : 'network_error';
         }
       })()
     );
@@ -871,28 +905,8 @@ export function createApiApp() {
       return;
     }
     const normalizedPhone = normalizePhone(phone);
-    if (normalizedPhone.length < 8 || normalizedPhone.length > 16) {
+    if (normalizedPhone.length < 6 || normalizedPhone.length > 20) {
       res.status(400).json({error: 'يرجى إدخال رقم موبايل صحيح.'});
-      return;
-    }
-    if (company.length < 2) {
-      res.status(400).json({error: 'يرجى إدخال اسم الشركة.'});
-      return;
-    }
-    if (!model) {
-      res.status(400).json({error: 'يرجى اختيار الوحدة المطلوبة.'});
-      return;
-    }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(preferredDate)) {
-      res.status(400).json({error: 'يرجى تحديد اليوم المناسب للمعاينة أو الشراء.'});
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      res.status(400).json({error: 'يرجى إدخال بريد إلكتروني صحيح.'});
-      return;
-    }
-    if (message.length < 3) {
-      res.status(400).json({error: 'يرجى كتابة تفاصيل الطلب.'});
       return;
     }
 
@@ -900,13 +914,15 @@ export function createApiApp() {
     const entry: StoredInquiry = {
       id: `inq_${crypto.randomBytes(5).toString('hex')}`,
       name,
-      company,
+      company: company || 'غير محدد',
       phone,
-      email,
-      model,
+      email: email || 'غير محدد',
+      model: model || 'استفسار عام',
       requestType,
-      preferredDate,
-      message,
+      preferredDate: /^\d{4}-\d{2}-\d{2}$/.test(preferredDate)
+        ? preferredDate
+        : new Date().toISOString().slice(0, 10),
+      message: message || 'طلب تواصل عبر الموقع',
       status: 'new',
       createdAt: new Date().toISOString(),
     };
@@ -939,13 +955,13 @@ export function createApiApp() {
       return;
     }
 
-    const rawNtfy = typeof req.body?.ntfyTopic === 'string' ? req.body.ntfyTopic.trim() : '';
+    const rawNtfy = normalizeNtfyTopic(req.body?.ntfyTopic);
     const rawTgToken = typeof req.body?.telegramBotToken === 'string' ? req.body.telegramBotToken.trim() : '';
     const rawTgChatId = typeof req.body?.telegramChatId === 'string' ? req.body.telegramChatId.trim() : '';
 
     if (rawNtfy && !isValidNtfyTopic(rawNtfy)) {
       res.status(400).json({
-        error: 'اسم قناة ntfy يجب أن يكون 8 إلى 64 حرفاً باللغة الإنجليزية أو أرقاماً أو (-) أو (_) بدون مسافات.',
+        error: 'كود قناة ntfy يجب أن يكون 3 إلى 64 حرفاً باللغة الإنجليزية أو أرقاماً أو (-) أو (_) أو (.) بدون مسافات.',
       });
       return;
     }
@@ -965,6 +981,11 @@ export function createApiApp() {
       return;
     }
 
+    if (!rawNtfy && !(rawTgToken && rawTgChatId)) {
+      res.status(400).json({error: 'اكتب كود قناة ntfy أولاً قبل الحفظ.'});
+      return;
+    }
+
     const nextSettings: StoredNotificationSettings = {
       ...(rawNtfy ? {ntfyTopic: rawNtfy} : {}),
       ...(rawTgToken && rawTgChatId ? {telegramBotToken: rawTgToken, telegramChatId: rawTgChatId} : {}),
@@ -979,6 +1000,7 @@ export function createApiApp() {
       source: updated.source,
       ntfyConfigured: Boolean(updated.ntfyTopic),
       ntfyMasked: updated.ntfyTopic ? maskSecretValue(updated.ntfyTopic) : null,
+      ntfyTopicCleaned: updated.ntfyTopic ?? null,
       telegramConfigured: Boolean(updated.telegramBotToken && updated.telegramChatId),
       telegramChatIdMasked: updated.telegramChatId ? maskSecretValue(updated.telegramChatId) : null,
     });
@@ -992,10 +1014,40 @@ export function createApiApp() {
       return;
     }
 
-    const effective = getEffectiveNotificationSettings();
-    if (effective.source === 'none') {
-      res.status(400).json({error: 'قم بإضافة كود قناة الإشعارات أولاً قبل التجربة.'});
+    const bodyNtfy = normalizeNtfyTopic(req.body?.ntfyTopic);
+    const bodyTgToken = typeof req.body?.telegramBotToken === 'string' ? req.body.telegramBotToken.trim() : '';
+    const bodyTgChatId = typeof req.body?.telegramChatId === 'string' ? req.body.telegramChatId.trim() : '';
+
+    if (bodyNtfy && !isValidNtfyTopic(bodyNtfy)) {
+      res.status(400).json({
+        error: 'كود قناة ntfy يجب أن يكون 3 إلى 64 حرفاً إنجليزياً أو أرقاماً أو (-) أو (_) أو (.) بدون مسافات.',
+      });
       return;
+    }
+
+    const effective = getEffectiveNotificationSettings();
+    const overrideNtfy = bodyNtfy && isValidNtfyTopic(bodyNtfy) ? bodyNtfy : null;
+    const overrideTg =
+      isValidTelegramToken(bodyTgToken) && isValidTelegramChatId(bodyTgChatId)
+        ? {token: bodyTgToken, chatId: bodyTgChatId}
+        : null;
+
+    if (!overrideNtfy && !overrideTg && effective.source === 'none') {
+      res.status(400).json({error: 'قم بكتابة كود قناة ntfy أولاً قبل التجربة.'});
+      return;
+    }
+
+    // Persist on the running server if tested directly while not using env vars
+    if (effective.source !== 'env' && (overrideNtfy || overrideTg)) {
+      writeJsonAtomic(NOTIFICATIONS_FILE, {
+        ...(overrideNtfy ? {ntfyTopic: overrideNtfy} : effective.ntfyTopic ? {ntfyTopic: effective.ntfyTopic} : {}),
+        ...(overrideTg
+          ? {telegramBotToken: overrideTg.token, telegramChatId: overrideTg.chatId}
+          : effective.telegramBotToken && effective.telegramChatId
+            ? {telegramBotToken: effective.telegramBotToken, telegramChatId: effective.telegramChatId}
+            : {}),
+        updatedAt: new Date().toISOString(),
+      });
     }
 
     const sampleEntry: StoredInquiry = {
@@ -1012,17 +1064,27 @@ export function createApiApp() {
       createdAt: new Date().toISOString(),
     };
 
-    const results = await dispatchOwnerNotifications(sampleEntry);
+    const results = await dispatchOwnerNotifications(sampleEntry, {
+      ntfyTopic: overrideNtfy,
+      telegramBotToken: overrideTg?.token,
+      telegramChatId: overrideTg?.chatId,
+    });
     const anySent = results.ntfy === 'sent' || results.telegram === 'sent';
     if (!anySent) {
       res.status(502).json({
-        error: 'تعذر إرسال الإشعار التجريبي. تأكد من صحة الكود واتصال الخادم بالإنترنت.',
+        error: results.ntfyError
+          ? `تعذر الإرسال إلى ntfy (${results.ntfyError}). تأكد من صحة الكود واتصال الإنترنت.`
+          : 'تعذر إرسال الإشعار التجريبي. تأكد من صحة الكود واتصال الخادم بالإنترنت.',
         results,
       });
       return;
     }
 
-    res.json({ok: true, results});
+    res.json({
+      ok: true,
+      results,
+      ntfyTopicCleaned: overrideNtfy ?? effective.ntfyTopic ?? null,
+    });
   });
 
   // Protected: owner views & updates inquiries
