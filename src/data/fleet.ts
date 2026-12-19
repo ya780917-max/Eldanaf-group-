@@ -51,7 +51,7 @@ export const SEED_FLEET_OVERRIDES: ServerFleetOverride[] = Array.isArray(SEED_OV
   ? (SEED_OVERRIDES_RAW as ServerFleetOverride[])
   : [];
 
-export const HERO_IMAGE = '/src/assets/images/hero_truck_yard_1797360341055.jpg';
+export const HERO_IMAGE = '/assets/aldanaf-hero.jpg';
 
 export const CATEGORY_IMAGES: Record<CategoryId, string> = {
   rear: '/src/assets/images/cat_rear_tipper_1797360340520.jpg',

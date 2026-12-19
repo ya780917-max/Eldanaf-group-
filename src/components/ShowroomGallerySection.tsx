@@ -7,11 +7,10 @@ import {
   Maximize2,
   MapPin,
   Navigation,
-  Star,
   Truck,
   X,
 } from 'lucide-react';
-import {CATEGORY_IMAGES, HERO_IMAGE} from '../data/fleet';
+import {HERO_IMAGE} from '../data/fleet';
 import type {Lang} from '../data/i18n';
 
 const FALLBACK_MAPS_URL =
@@ -78,58 +77,55 @@ export async function fetchShowroomGalleryOnce(lang: Lang): Promise<ShowroomGall
   return cachedGalleryRequest;
 }
 
-const CURATED_FALLBACK_PHOTOS: GalleryPhoto[] = [
+const SHOWROOM_PHOTOS: GalleryPhoto[] = [
   {
-    id: 'fallback-yard-hero',
-    widthPx: 1600,
-    heightPx: 1000,
+    id: 'aldanaf-01',
+    widthPx: 1080,
+    heightPx: 810,
     googleMapsUri: FALLBACK_MAPS_URL,
     thumbnailUrl: HERO_IMAGE,
     fullUrl: HERO_IMAGE,
     attributions: [],
-    isFallback: true,
   },
   {
-    id: 'fallback-rear',
-    widthPx: 1200,
-    heightPx: 800,
+    id: 'aldanaf-02',
+    widthPx: 1080,
+    heightPx: 810,
     googleMapsUri: FALLBACK_MAPS_URL,
-    thumbnailUrl: CATEGORY_IMAGES.rear,
-    fullUrl: CATEGORY_IMAGES.rear,
+    thumbnailUrl: '/assets/gallery-2.jpg',
+    fullUrl: '/assets/gallery-2.jpg',
     attributions: [],
-    isFallback: true,
   },
   {
-    id: 'fallback-tractor',
-    widthPx: 1200,
-    heightPx: 800,
+    id: 'aldanaf-03',
+    widthPx: 1080,
+    heightPx: 1440,
     googleMapsUri: FALLBACK_MAPS_URL,
-    thumbnailUrl: CATEGORY_IMAGES.tractor,
-    fullUrl: CATEGORY_IMAGES.tractor,
+    thumbnailUrl: '/assets/gallery-3.jpg',
+    fullUrl: '/assets/gallery-3.jpg',
     attributions: [],
-    isFallback: true,
   },
   {
-    id: 'fallback-lowbed',
-    widthPx: 1200,
-    heightPx: 800,
+    id: 'aldanaf-04',
+    widthPx: 1080,
+    heightPx: 810,
     googleMapsUri: FALLBACK_MAPS_URL,
-    thumbnailUrl: CATEGORY_IMAGES.lowbed,
-    fullUrl: CATEGORY_IMAGES.lowbed,
+    thumbnailUrl: '/assets/gallery-4.jpg',
+    fullUrl: '/assets/gallery-4.jpg',
     attributions: [],
-    isFallback: true,
   },
   {
-    id: 'fallback-side',
-    widthPx: 1200,
-    heightPx: 800,
+    id: 'aldanaf-05',
+    widthPx: 1080,
+    heightPx: 810,
     googleMapsUri: FALLBACK_MAPS_URL,
-    thumbnailUrl: CATEGORY_IMAGES.side,
-    fullUrl: CATEGORY_IMAGES.side,
+    thumbnailUrl: '/assets/gallery-5.jpg',
+    fullUrl: '/assets/gallery-5.jpg',
     attributions: [],
-    isFallback: true,
   },
 ];
+
+const CURATED_FALLBACK_PHOTOS: GalleryPhoto[] = SHOWROOM_PHOTOS;
 
 function ResilientGalleryImg({
   src,
@@ -180,37 +176,17 @@ function ResilientGalleryImg({
 
 export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) => string}) {
   const isAr = lang === 'ar';
-  const [loading, setLoading] = useState(true);
-  const [place, setPlace] = useState<GalleryPlace | null>(null);
-  const [livePhotos, setLivePhotos] = useState<GalleryPhoto[]>([]);
   const [showAll, setShowAll] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    fetchShowroomGalleryOnce(lang)
-      .then((data) => {
-        if (!active) return;
-        setPlace(data.place);
-        setLivePhotos(data.photos);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [lang]);
-
-  const isLiveGoogleMaps = livePhotos.length > 0;
-  const photos = isLiveGoogleMaps ? livePhotos : CURATED_FALLBACK_PHOTOS;
+  const photos = SHOWROOM_PHOTOS;
   const visiblePhotos = showAll ? photos : photos.slice(0, 5);
   const hiddenCount = Math.max(0, photos.length - 5);
 
-  const primaryMapsLink = place?.photosUri || place?.googleMapsUri || FALLBACK_MAPS_URL;
-  const directionsLink = place?.directionsUri || FALLBACK_MAPS_URL;
-  const placeName = place?.name || t('brand.name');
-  const placeAddress = place?.address || t('quote.address');
+  const primaryMapsLink = FALLBACK_MAPS_URL;
+  const directionsLink = FALLBACK_MAPS_URL;
+  const placeName = t('brand.name');
+  const placeAddress = t('quote.address');
 
   const handleNext = useCallback(() => {
     setLightboxIndex((prev) => {
@@ -302,118 +278,61 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
                 <p className="text-xs text-foreground-600">{placeAddress}</p>
               </div>
             </div>
-
-            {place?.rating !== null && place?.rating !== undefined && (
-              <div className="flex items-center gap-2 border-s border-background-300 ps-4">
-                <Star className="h-4 w-4 fill-primary-600 text-primary-600 shrink-0" />
-                <span className="font-heading text-sm font-extrabold text-foreground-950 tabular-nums">
-                  {place.rating.toFixed(1)}
-                </span>
-                {place.userRatingCount !== null && (
-                  <span className="text-xs text-foreground-500 tabular-nums">
-                    ({place.userRatingCount.toLocaleString('en-US')} {t('gallery.reviews')})
-                  </span>
-                )}
-              </div>
-            )}
           </div>
 
           <p className="text-[11px] font-medium text-foreground-500">
-            {loading
-              ? t('gallery.loading')
-              : isLiveGoogleMaps
-                ? t('gallery.googleAttribution')
-                : t('gallery.fallbackNotice')}
+            {isAr ? 'صور حقيقية من معرض الدنف جروب بالمنصورة' : 'Real photos from Danf Group showroom, Mansoura'}
           </p>
         </div>
 
-        {/* Asymmetric 12-Column Luxury Bento Showcase Grid */}
-        {loading ? (
-          <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-12">
-            <div className="min-h-[320px] animate-pulse rounded-2xl border border-background-200 bg-background-200/70 lg:col-span-6 lg:row-span-2 lg:min-h-[464px]" />
-            {[1, 2, 3, 4].map((slot) => (
-              <div
-                key={slot}
-                className="h-[222px] animate-pulse rounded-2xl border border-background-200 bg-background-200/70 lg:col-span-3"
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-12">
-            {visiblePhotos.map((photo, index) => {
-              const isHero = index === 0;
-              const fallbackImg =
-                CURATED_FALLBACK_PHOTOS[index % CURATED_FALLBACK_PHOTOS.length].thumbnailUrl;
-              const firstAuthor = photo.attributions[0];
-              const frameLabel = `${String(index + 1).padStart(2, '0')} / ${String(
-                photos.length
-              ).padStart(2, '0')}`;
+        {/* Asymmetric 12-Column Showroom Showcase Grid */}
+        <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-12">
+          {visiblePhotos.map((photo, index) => {
+            const isHero = index === 0;
+            const isPortrait = photo.heightPx > photo.widthPx;
+            const fallbackImg =
+              CURATED_FALLBACK_PHOTOS[index % CURATED_FALLBACK_PHOTOS.length].thumbnailUrl;
+            const frameLabel = `${String(index + 1).padStart(2, '0')} / ${String(
+              photos.length
+            ).padStart(2, '0')}`;
 
-              return (
-                <div
-                  key={photo.id}
-                  className={`group relative overflow-hidden rounded-2xl border border-background-200 bg-foreground-950 ${
-                    isHero
-                      ? 'min-h-[320px] md:col-span-2 lg:col-span-6 lg:row-span-2 lg:min-h-[464px]'
-                      : 'h-[222px] lg:col-span-3'
+            return (
+              <div
+                key={photo.id}
+                className={`group overflow-hidden rounded-2xl border border-background-200 ${
+                  isHero
+                    ? 'md:col-span-2 lg:col-span-6 lg:row-span-2'
+                    : 'lg:col-span-3'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setLightboxIndex(index)}
+                  aria-label={`${placeName} — ${frameLabel}`}
+                  className={`relative block h-full w-full cursor-pointer overflow-hidden text-start focus:outline-none ${
+                    isHero ? 'aspect-[4/3] lg:aspect-auto' : 'aspect-[4/3]'
                   }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => setLightboxIndex(index)}
-                    aria-label={`${placeName} — ${frameLabel}`}
-                    className="relative block h-full w-full cursor-pointer text-start focus:outline-none"
-                  >
-                    <ResilientGalleryImg
-                      src={photo.thumbnailUrl}
-                      fallbackSrc={fallbackImg}
-                      alt={`${placeName} — ${index + 1}`}
-                      loading={index === 0 ? 'eager' : 'lazy'}
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                    />
-                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-foreground-950/75 via-transparent to-transparent opacity-85 transition-opacity duration-300 group-hover:opacity-100" />
+                  <ResilientGalleryImg
+                    src={photo.thumbnailUrl}
+                    fallbackSrc={fallbackImg}
+                    alt={`${placeName} — ${index + 1}`}
+                    loading={index === 0 ? 'eager' : 'lazy'}
+                    className={`h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 ${
+                      isPortrait ? 'object-[center_35%]' : 'object-center'
+                    }`}
+                  />
+                  <span className="pointer-events-none absolute end-3 top-3 flex h-8 w-8 items-center justify-center rounded-lg bg-foreground-950/70 text-background-50 opacity-0 backdrop-blur-sm transition-opacity duration-200 group-hover:opacity-100">
+                    <Maximize2 className="h-4 w-4" />
+                  </span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
 
-                    <span className="pointer-events-none absolute end-3.5 top-3.5 flex h-9 w-9 items-center justify-center rounded-lg bg-foreground-950/70 text-background-50 opacity-0 backdrop-blur-sm transition-opacity duration-200 group-hover:opacity-100">
-                      <Maximize2 className="h-4 w-4" />
-                    </span>
-
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-4">
-                      <div className="min-w-0">
-                        <span className="block font-heading text-xs font-bold tracking-wider text-primary-300 tabular-nums">
-                          {frameLabel}
-                        </span>
-                        {firstAuthor ? (
-                          <p className="mt-0.5 truncate text-[11px] font-medium text-background-200">
-                            {t('gallery.photoCredit')}: {firstAuthor.displayName}
-                          </p>
-                        ) : (
-                          <p className="mt-0.5 truncate text-[11px] font-medium text-background-200">
-                            {placeName}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </button>
-
-                  {/* Clickable Author Attribution Link per Google Places Photo Terms */}
-                  {firstAuthor?.uri && (
-                    <a
-                      href={firstAuthor.uri}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="absolute bottom-3.5 end-3.5 z-10 rounded-md bg-foreground-950/75 px-2.5 py-1 text-[10px] font-semibold text-background-100 underline decoration-primary-400/50 underline-offset-2 backdrop-blur-sm transition-colors hover:bg-primary-600 hover:text-white"
-                    >
-                      {firstAuthor.displayName}
-                    </a>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Expand / Collapse Remaining Google Maps Photos on Demand */}
-        {!loading && hiddenCount > 0 && (
+        {/* Expand / Collapse Remaining Photos on Demand */}
+        {hiddenCount > 0 && (
           <div className="mt-6 flex items-center justify-center">
             <button
               type="button"
@@ -527,7 +446,7 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
               )}
             </div>
             <span className="text-[11px] text-background-400">
-              {t('gallery.googleAttribution')}
+              {placeName}
             </span>
           </div>
         </div>

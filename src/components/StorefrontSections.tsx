@@ -73,11 +73,9 @@ function TruckImage({
 export function HeroSection({
   lang,
   t,
-  heroPhotoUrl,
 }: {
   lang: Lang;
   t: (k: string) => string;
-  heroPhotoUrl?: string | null;
 }) {
   const isAr = lang === 'ar';
   return (
@@ -136,32 +134,34 @@ export function HeroSection({
           </div>
 
           {/* Visual Showcase Column (Flagship Showroom Photo) */}
-          <div className="relative min-h-[320px] overflow-hidden rounded-2xl border border-background-50/15 bg-foreground-900 lg:col-span-6">
-            <TruckImage
-              src={heroPhotoUrl || HERO_IMAGE}
-              fallbackSrc={HERO_IMAGE}
-              alt={t('brand.name')}
-              className="h-full w-full object-cover lg:h-full"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-foreground-950/90 via-foreground-950/15 to-transparent" />
-            <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-3 p-5 text-background-50 sm:p-6">
+          <div className="flex flex-col overflow-hidden rounded-2xl border border-background-50/15 bg-foreground-900 lg:col-span-6">
+            <div className="relative aspect-[4/3] w-full flex-1 bg-foreground-950">
+              <TruckImage
+                src={HERO_IMAGE}
+                alt={t('brand.name')}
+                className="h-full w-full object-cover object-center"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-background-50/12 bg-foreground-950/90 px-4 py-3.5 text-background-50 sm:px-5">
               <a
                 href={GOOGLE_MAPS_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="group inline-flex items-center gap-2.5 rounded-xl border border-background-50/15 bg-foreground-950/80 px-3.5 py-2.5 backdrop-blur-md transition-colors hover:border-primary-400/60"
+                className="group inline-flex items-center gap-2.5 transition-colors hover:text-primary-300"
               >
-                <MapPin className="h-4 w-4 shrink-0 text-primary-400" />
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-600/20 text-primary-400">
+                  <MapPin className="h-4 w-4" />
+                </span>
                 <div>
                   <p className="text-[11px] font-semibold text-primary-300">
                     {t('quote.showroom')}
                   </p>
-                  <p className="text-sm font-bold text-white">{t('quote.address')}</p>
+                  <p className="text-xs font-bold text-white sm:text-sm">{t('quote.address')}</p>
                 </div>
               </a>
               <a
                 href="tel:+201090050505"
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-background-50/20 bg-foreground-950/75 px-4 text-xs font-bold text-background-50 backdrop-blur-md transition-colors hover:border-primary-400 hover:text-primary-300 tabular-nums"
+                className="inline-flex h-10 items-center gap-2 rounded-lg border border-background-50/20 bg-background-50/5 px-3.5 text-xs font-bold text-background-50 transition-colors hover:border-primary-400 hover:text-primary-300 tabular-nums"
                 dir="ltr"
               >
                 <Phone className="h-3.5 w-3.5 text-primary-400" />

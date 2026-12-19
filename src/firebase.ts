@@ -6,15 +6,36 @@ import {
   signOut,
   type User,
 } from 'firebase/auth';
-import {doc, getDocFromServer, getFirestore} from 'firebase/firestore';
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  type Firestore,
+} from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 export const OWNER_EMAIL = 'ya780917@gmail.com';
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
+function initDb(): Firestore {
+  if (typeof window === 'undefined') {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+  try {
+    return initializeFirestore(
+      app,
+      {experimentalForceLongPolling: true},
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
 // Always bind explicitly to the provisioned Firestore database ID
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = initDb();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({prompt: 'select_account'});

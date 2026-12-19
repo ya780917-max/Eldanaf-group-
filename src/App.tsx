@@ -16,10 +16,7 @@ import {Header} from './components/Header';
 import {OwnerAuthForm, type AuthState} from './components/OwnerAuthForm';
 import {OwnerDashboard} from './components/OwnerDashboard';
 import {QrCodeModal} from './components/QrCodeModal';
-import {
-  ShowroomGallerySection,
-  fetchShowroomGalleryOnce,
-} from './components/ShowroomGallerySection';
+import {ShowroomGallerySection} from './components/ShowroomGallerySection';
 import {
   CategoriesSection,
   FleetSection,
@@ -68,7 +65,6 @@ export default function App() {
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [quotaExceeded, setQuotaExceeded] = useState(false);
-  const [heroPhotoUrl, setHeroPhotoUrl] = useState<string | null>(null);
 
   const t = useCallback((key: string) => TRANSLATIONS[lang][key] ?? key, [lang]);
 
@@ -119,12 +115,7 @@ export default function App() {
   useEffect(() => {
     void loadAuthStatus();
     void loadFleet();
-    void fetchShowroomGalleryOnce(lang).then((data) => {
-      if (data.photos.length > 0 && data.photos[0].thumbnailUrl) {
-        setHeroPhotoUrl(data.photos[0].thumbnailUrl);
-      }
-    });
-  }, [loadAuthStatus, loadFleet, lang]);
+  }, [loadAuthStatus, loadFleet]);
 
   function handleAuthSuccess(token: string, ownerPhone: string, source: 'env' | 'claimed') {
     setAuth({
@@ -208,7 +199,7 @@ export default function App() {
       />
 
       <main>
-        <HeroSection lang={lang} t={t} heroPhotoUrl={heroPhotoUrl} />
+        <HeroSection lang={lang} t={t} />
         <CategoriesSection
           lang={lang}
           t={t}
