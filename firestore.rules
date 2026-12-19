@@ -32,12 +32,16 @@ service cloud.firestore {
         && request.auth.token.email == 'ya780917@gmail.com';
     }
 
+    function isValidImageEntry(img) {
+      return img is string && img.size() >= 1 && img.size() <= 140000;
+    }
+
     // FleetUnitOverride validation blueprint
     function isValidFleetUnit(data, unitId) {
       return data.keys().hasAll(['id', 'deleted', 'updatedAt'])
         && data.keys().hasOnly([
           'id', 'nameAr', 'nameEn', 'category', 'year', 'price',
-          'power', 'payload', 'mileage', 'stock', 'status', 'image',
+          'power', 'payload', 'mileage', 'stock', 'status', 'image', 'images',
           'isCustom', 'deleted', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -55,6 +59,17 @@ service cloud.firestore {
         && (!('stock' in data) || (data.stock is number && data.stock >= 0 && data.stock <= 1000))
         && (!('status' in data) || (data.status is string && data.status.size() <= 20 && data.status in ['available', 'reserved', 'sold']))
         && (!('image' in data) || (data.image is string && data.image.size() <= 350000))
+        && (!('images' in data) || (
+          data.images is list
+          && data.images.size() >= 1
+          && data.images.size() <= 6
+          && (data.images.size() <= 0 || isValidImageEntry(data.images[0]))
+          && (data.images.size() <= 1 || isValidImageEntry(data.images[1]))
+          && (data.images.size() <= 2 || isValidImageEntry(data.images[2]))
+          && (data.images.size() <= 3 || isValidImageEntry(data.images[3]))
+          && (data.images.size() <= 4 || isValidImageEntry(data.images[4]))
+          && (data.images.size() <= 5 || isValidImageEntry(data.images[5]))
+        ))
         && (!('isCustom' in data) || data.isCustom is bool);
     }
 

@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDocs,
   limit,
@@ -14,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import type {CategoryId} from '../data/fleet';
 import {db, handleFirestoreError, OperationType} from '../firebase';
+import firebaseConfig from '../../firebase-applet-config.json';
 
 export interface FirestoreFleetOverride {
   id: string;
@@ -28,6 +30,7 @@ export interface FirestoreFleetOverride {
   stock?: number;
   status?: 'available' | 'reserved' | 'sold';
   image?: string;
+  images?: string[];
   isCustom?: boolean;
   deleted: boolean;
 }
@@ -68,7 +71,11 @@ export interface CreateFleetUnitInput {
   mileage: number;
   stock: number;
   image?: string;
+  images?: string[];
 }
+
+export const MAX_UNIT_IMAGES = 6;
+export const MAX_MULTI_IMAGE_LENGTH = 140000;
 
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
 const MAX_IMAGE_LENGTH = 350000;
@@ -78,18 +85,31 @@ function sanitizeDocId(raw: string): string {
   return cleaned && VALID_ID_REGEX.test(cleaned) ? cleaned : `unit-${Date.now()}`;
 }
 
-function sanitizeImage(value?: string): string | undefined {
+function sanitizeImage(value?: string, maxLen = MAX_IMAGE_LENGTH): string | undefined {
   if (!value) return undefined;
   const trimmed = value.trim();
-  if (!trimmed || trimmed.length > MAX_IMAGE_LENGTH) return undefined;
+  if (!trimmed || trimmed.length > maxLen) return undefined;
   if (
     trimmed.startsWith('https://') ||
     trimmed.startsWith('/src/assets/images/') ||
+    trimmed.startsWith('/assets/') ||
     trimmed.startsWith('data:image/')
   ) {
     return trimmed;
   }
   return undefined;
+}
+
+function sanitizeImages(values?: string[]): string[] {
+  if (!Array.isArray(values)) return [];
+  const out: string[] = [];
+  for (const val of values) {
+    if (out.length >= MAX_UNIT_IMAGES) break;
+    if (typeof val !== 'string') continue;
+    const clean = sanitizeImage(val, MAX_MULTI_IMAGE_LENGTH);
+    if (clean) out.push(clean);
+  }
+  return out;
 }
 
 function formatTimestamp(ts: unknown): string {
@@ -98,6 +118,92 @@ function formatTimestamp(ts: unknown): string {
   }
   if (typeof ts === 'string') return ts;
   return new Date().toISOString();
+}
+
+type RestFieldValue = {
+  stringValue?: string;
+  integerValue?: string;
+  doubleValue?: number;
+  booleanValue?: boolean;
+  arrayValue?: {
+    values?: RestFieldValue[];
+  };
+};
+
+function readRestString(field?: RestFieldValue): string | undefined {
+  return typeof field?.stringValue === 'string' ? field.stringValue : undefined;
+}
+
+function readRestStringArray(field?: RestFieldValue): string[] | undefined {
+  const values = field?.arrayValue?.values;
+  if (!Array.isArray(values)) return undefined;
+  const list = values
+    .map((item) => readRestString(item))
+    .filter((item): item is string => Boolean(item));
+  return list.length > 0 ? list.slice(0, MAX_UNIT_IMAGES) : undefined;
+}
+
+function readRestNumber(field?: RestFieldValue): number | undefined {
+  if (typeof field?.doubleValue === 'number') return field.doubleValue;
+  if (typeof field?.integerValue === 'string') {
+    const parsed = Number(field.integerValue);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+async function fetchFleetOverridesViaRest(): Promise<FirestoreFleetOverride[]> {
+  const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents:runQuery?key=${firebaseConfig.apiKey}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{collectionId: 'fleetUnits'}],
+        limit: 100,
+      },
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`REST query failed with status ${res.status}`);
+  }
+  const rows = (await res.json()) as Array<{
+    document?: {name?: string; fields?: Record<string, RestFieldValue>};
+  }>;
+  return rows
+    .filter((row) => row.document?.fields)
+    .map((row) => {
+      const fields = row.document!.fields!;
+      const docName = row.document!.name || '';
+      const docId = docName.split('/').pop() || '';
+      return {
+        id: readRestString(fields.id) || docId,
+        nameAr: readRestString(fields.nameAr),
+        nameEn: readRestString(fields.nameEn),
+        category: readRestString(fields.category) as CategoryId | undefined,
+        year: readRestNumber(fields.year),
+        price: readRestNumber(fields.price),
+        power: readRestNumber(fields.power),
+        payload: readRestNumber(fields.payload),
+        mileage: readRestNumber(fields.mileage),
+        stock: readRestNumber(fields.stock),
+        status: readRestString(fields.status) as FirestoreFleetOverride['status'] | undefined,
+        image: readRestString(fields.image),
+        images: readRestStringArray(fields.images),
+        isCustom: typeof fields.isCustom?.booleanValue === 'boolean' ? fields.isCustom.booleanValue : undefined,
+        deleted: Boolean(fields.deleted?.booleanValue),
+      };
+    });
+}
+
+function isTransientOfflineError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  return (
+    msg.includes('offline') ||
+    msg.includes('unavailable') ||
+    msg.includes('network') ||
+    msg.includes('failed to fetch')
+  );
 }
 
 export async function fetchFleetOverrides(): Promise<FirestoreFleetOverride[]> {
@@ -120,11 +226,23 @@ export async function fetchFleetOverrides(): Promise<FirestoreFleetOverride[]> {
         stock: typeof data.stock === 'number' ? data.stock : undefined,
         status: data.status as FirestoreFleetOverride['status'] | undefined,
         image: typeof data.image === 'string' ? data.image : undefined,
+        images: Array.isArray(data.images)
+          ? data.images
+              .filter((item): item is string => typeof item === 'string' && item.length > 0)
+              .slice(0, MAX_UNIT_IMAGES)
+          : undefined,
         isCustom: typeof data.isCustom === 'boolean' ? data.isCustom : undefined,
         deleted: Boolean(data.deleted),
       };
     });
   } catch (error) {
+    if (isTransientOfflineError(error)) {
+      try {
+        return await fetchFleetOverridesViaRest();
+      } catch {
+        // Fall through to structured error handler below
+      }
+    }
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
@@ -132,6 +250,7 @@ export async function fetchFleetOverrides(): Promise<FirestoreFleetOverride[]> {
 export async function addFleetUnitInFirestore(input: CreateFleetUnitInput): Promise<string> {
   const id = sanitizeDocId(`unit-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`);
   const path = `fleetUnits/${id}`;
+  const cleanImages = sanitizeImages(input.images);
   const cleanImage = sanitizeImage(input.image);
 
   const payload: Record<string, unknown> = {
@@ -150,7 +269,10 @@ export async function addFleetUnitInFirestore(input: CreateFleetUnitInput): Prom
     deleted: false,
     updatedAt: serverTimestamp(),
   };
-  if (cleanImage) {
+  if (cleanImages.length > 0) {
+    // Store gallery solely in `images` to avoid duplicating large data URLs under the 1MB doc limit
+    payload.images = cleanImages;
+  } else if (cleanImage) {
     payload.image = cleanImage;
   }
 
@@ -168,6 +290,7 @@ export async function updateFleetUnitInFirestore(
     price?: number;
     status?: 'available' | 'reserved' | 'sold';
     image?: string;
+    images?: string[];
     deleted?: boolean;
   }
 ): Promise<void> {
@@ -185,10 +308,20 @@ export async function updateFleetUnitInFirestore(
   if (patch.status) {
     payload.status = patch.status;
   }
-  if (patch.image !== undefined) {
+  if (patch.images !== undefined) {
+    const cleanImages = sanitizeImages(patch.images);
+    if (cleanImages.length > 0) {
+      payload.images = cleanImages;
+      payload.image = deleteField();
+    } else {
+      payload.images = deleteField();
+      payload.image = deleteField();
+    }
+  } else if (patch.image !== undefined) {
     const cleanImage = sanitizeImage(patch.image);
     if (cleanImage) {
       payload.image = cleanImage;
+      payload.images = deleteField();
     }
   }
 

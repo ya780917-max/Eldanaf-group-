@@ -1,4 +1,5 @@
-import {useCallback, useEffect, useState} from 'react';
+import {lazy, Suspense, useCallback, useEffect, useState} from 'react';
+import {MotionConfig} from 'motion/react';
 import {onAuthStateChanged, type User} from 'firebase/auth';
 import {X} from 'lucide-react';
 import {
@@ -13,10 +14,16 @@ import {TRANSLATIONS, type Lang} from './data/i18n';
 import {auth as firebaseAuth, isAuthorizedOwnerUser} from './firebase';
 import {fetchFleetOverrides} from './services/firestoreData';
 import {Header} from './components/Header';
+import {FinancingCalculator, ScrollProgressBar} from './components/InteractiveTools';
 import {OwnerAuthForm, type AuthState} from './components/OwnerAuthForm';
-import {OwnerDashboard} from './components/OwnerDashboard';
-import {QrCodeModal} from './components/QrCodeModal';
 import {ShowroomGallerySection} from './components/ShowroomGallerySection';
+
+const OwnerDashboard = lazy(() =>
+  import('./components/OwnerDashboard').then((m) => ({default: m.OwnerDashboard}))
+);
+const QrCodeModal = lazy(() =>
+  import('./components/QrCodeModal').then((m) => ({default: m.QrCodeModal}))
+);
 import {
   CategoriesSection,
   FleetSection,
@@ -45,6 +52,7 @@ export default function App() {
   const [lang, setLang] = useState<Lang>('ar');
   const [selectedCategory, setSelectedCategory] = useState<CategoryId | 'all'>('all');
   const [preselectedModel, setPreselectedModel] = useState('');
+  const [prefilledMessage, setPrefilledMessage] = useState('');
   const [fleet, setFleet] = useState<TruckUnit[]>(() =>
     mergeFleetWithOverrides(BASE_FLEET, SEED_FLEET_OVERRIDES)
   );
@@ -148,7 +156,9 @@ export default function App() {
   const cloudOwnerVerified = isAuthorizedOwnerUser(firebaseUser);
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="min-h-screen bg-background-50 text-foreground-950">
+      <ScrollProgressBar />
       {quotaExceeded && (
         <div
           role="alert"
@@ -203,6 +213,7 @@ export default function App() {
         <CategoriesSection
           lang={lang}
           t={t}
+          fleet={fleet}
           onSelectCategory={(cat) => setSelectedCategory(cat)}
         />
         <FleetSection
@@ -211,11 +222,28 @@ export default function App() {
           fleet={fleet}
           selectedCategory={selectedCategory}
           onSelectCategory={setSelectedCategory}
-          onRequestQuote={(unitName) => setPreselectedModel(unitName)}
+          onRequestQuote={(unitName, note) => {
+            setPreselectedModel(unitName);
+            if (note) setPrefilledMessage(note);
+          }}
         />
         <ShowroomGallerySection lang={lang} t={t} />
-        <ServicesAndWhySections t={t} />
-        <QuoteSection lang={lang} t={t} fleet={fleet} preselectedModel={preselectedModel} />
+        <FinancingCalculator
+          lang={lang}
+          fleet={fleet}
+          onApplyPlanToQuote={(modelLabel, planSummary) => {
+            if (modelLabel) setPreselectedModel(modelLabel);
+            setPrefilledMessage(planSummary);
+          }}
+        />
+        <ServicesAndWhySections lang={lang} t={t} />
+        <QuoteSection
+          lang={lang}
+          t={t}
+          fleet={fleet}
+          preselectedModel={preselectedModel}
+          prefilledMessage={prefilledMessage}
+        />
       </main>
 
       <FooterSection
@@ -254,24 +282,33 @@ export default function App() {
         </div>
       )}
 
-      {/* Owner Protected Management Dashboard */}
-      <OwnerDashboard
-        open={dashboardOpen}
-        onClose={() => setDashboardOpen(false)}
-        lang={lang}
-        auth={auth}
-        fleet={fleet}
-        firebaseUser={firebaseUser}
-        firebaseAuthReady={firebaseAuthReady}
-        cloudOwnerVerified={cloudOwnerVerified}
-        onRefreshFleet={loadFleet}
-        onCredentialsUpdated={(token, ownerPhone) =>
-          setAuth((prev) => ({...prev, token, ownerPhone}))
-        }
-        onLogout={handleLogout}
-      />
+      {/* Owner Protected Management Dashboard (lazy-loaded) */}
+      {dashboardOpen && (
+        <Suspense fallback={null}>
+          <OwnerDashboard
+            open={dashboardOpen}
+            onClose={() => setDashboardOpen(false)}
+            lang={lang}
+            auth={auth}
+            fleet={fleet}
+            firebaseUser={firebaseUser}
+            firebaseAuthReady={firebaseAuthReady}
+            cloudOwnerVerified={cloudOwnerVerified}
+            onRefreshFleet={loadFleet}
+            onCredentialsUpdated={(token, ownerPhone) =>
+              setAuth((prev) => ({...prev, token, ownerPhone}))
+            }
+            onLogout={handleLogout}
+          />
+        </Suspense>
+      )}
 
-      <QrCodeModal open={qrModalOpen} onClose={() => setQrModalOpen(false)} lang={lang} />
+      {qrModalOpen && (
+        <Suspense fallback={null}>
+          <QrCodeModal open={qrModalOpen} onClose={() => setQrModalOpen(false)} lang={lang} />
+        </Suspense>
+      )}
     </div>
+    </MotionConfig>
   );
 }

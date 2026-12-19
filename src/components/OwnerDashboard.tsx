@@ -19,6 +19,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Star,
   Trash2,
   Truck,
   X,
@@ -33,6 +34,8 @@ import {
   signInWithGoogle,
 } from '../firebase';
 import {
+  MAX_MULTI_IMAGE_LENGTH,
+  MAX_UNIT_IMAGES,
   addFleetUnitInFirestore,
   clearAllFleetUnitsInFirestore,
   deleteInquiryFromFirestore,
@@ -100,9 +103,12 @@ export function OwnerDashboard({
   const [newPower, setNewPower] = useState('449');
   const [newPayload, setNewPayload] = useState('40');
   const [newMileage, setNewMileage] = useState('250000');
-  const [newImageUrl, setNewImageUrl] = useState('');
+  const [newImages, setNewImages] = useState<string[]>([]);
+  const [newImageUrlDraft, setNewImageUrlDraft] = useState('');
   const [uploadingNewImage, setUploadingNewImage] = useState(false);
   const [uploadingUnitId, setUploadingUnitId] = useState<string | null>(null);
+  const [expandedPhotosUnitId, setExpandedPhotosUnitId] = useState<string | null>(null);
+  const [unitUrlDrafts, setUnitUrlDrafts] = useState<Record<string, string>>({});
   const [deletingUnitId, setDeletingUnitId] = useState<string | null>(null);
   const [savingUnit, setSavingUnit] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
@@ -397,7 +403,52 @@ export function OwnerDashboard({
     }
   }
 
-  async function compressAndUploadImage(file: File): Promise<string | null> {
+  function isAllowedImageUrl(raw: string): boolean {
+    const trimmed = raw.trim();
+    return (
+      trimmed.startsWith('https://') ||
+      trimmed.startsWith('/src/assets/images/') ||
+      trimmed.startsWith('/assets/') ||
+      trimmed.startsWith('data:image/')
+    );
+  }
+
+  async function compressImageElement(img: HTMLImageElement, maxChars: number): Promise<string> {
+    const attempts =
+      maxChars <= MAX_MULTI_IMAGE_LENGTH
+        ? [
+            {maxDim: 800, quality: 0.72},
+            {maxDim: 680, quality: 0.64},
+            {maxDim: 560, quality: 0.55},
+            {maxDim: 460, quality: 0.46},
+            {maxDim: 380, quality: 0.4},
+          ]
+        : [
+            {maxDim: 960, quality: 0.78},
+            {maxDim: 760, quality: 0.7},
+            {maxDim: 600, quality: 0.62},
+            {maxDim: 480, quality: 0.52},
+          ];
+
+    let output = '';
+    for (const {maxDim, quality} of attempts) {
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('canvas_failed');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      output = canvas.toDataURL('image/jpeg', quality);
+      if (output.length <= maxChars - 8000) break;
+    }
+    return output;
+  }
+
+  async function compressAndUploadImage(
+    file: File,
+    maxChars = MAX_MULTI_IMAGE_LENGTH
+  ): Promise<string | null> {
     if (!auth.token) return null;
     const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -406,39 +457,18 @@ export function OwnerDashboard({
         const img = new Image();
         img.onerror = () => reject(new Error('decode_failed'));
         img.onload = () => {
-          const attempts = [
-            {maxDim: 960, quality: 0.78},
-            {maxDim: 760, quality: 0.7},
-            {maxDim: 600, quality: 0.62},
-            {maxDim: 480, quality: 0.52},
-          ];
-          let output = '';
-          for (const {maxDim, quality} of attempts) {
-            const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-            const canvas = document.createElement('canvas');
-            canvas.width = Math.max(1, Math.round(img.width * scale));
-            canvas.height = Math.max(1, Math.round(img.height * scale));
-            const ctx = canvas.getContext('2d');
-            if (!ctx) {
-              reject(new Error('canvas_failed'));
-              return;
-            }
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            output = canvas.toDataURL('image/jpeg', quality);
-            if (output.length <= 320000) break;
-          }
-          resolve(output);
+          compressImageElement(img, maxChars).then(resolve).catch(reject);
         };
         img.src = String(reader.result || '');
       };
       reader.readAsDataURL(file);
     });
 
-    if (dataUrl.length > 345000) {
+    if (dataUrl.length > maxChars) {
       setFeedback(
         isAr
-          ? 'حجم الصورة كبير جداً بعد الضغط — اختر صورة أصغر أو الصق رابط صورة.'
-          : 'Image is too large even after compression. Choose a smaller photo or paste a URL.'
+          ? 'حجم إحدى الصور كبير جداً بعد الضغط — اختر صورة أصغر أو الصق رابط صورة.'
+          : 'A photo is too large even after compression. Choose a smaller photo or paste a URL.'
       );
       return null;
     }
@@ -446,40 +476,200 @@ export function OwnerDashboard({
     return dataUrl;
   }
 
-  async function handleNewImageFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+  async function shrinkDataUrlIfNeeded(src: string): Promise<string | null> {
+    if (!src.startsWith('data:image/') || src.length <= MAX_MULTI_IMAGE_LENGTH) {
+      return src.length <= MAX_MULTI_IMAGE_LENGTH ? src : null;
+    }
+    return new Promise<string | null>((resolve) => {
+      const img = new Image();
+      img.onerror = () => resolve(null);
+      img.onload = () => {
+        compressImageElement(img, MAX_MULTI_IMAGE_LENGTH)
+          .then((out) => resolve(out.length <= MAX_MULTI_IMAGE_LENGTH ? out : null))
+          .catch(() => resolve(null));
+      };
+      img.src = src;
+    });
+  }
+
+  function getUnitGallery(unit: TruckUnit): string[] {
+    if (unit.images && unit.images.length > 0) return unit.images;
+    return unit.image ? [unit.image] : [];
+  }
+
+  async function handleNewImageFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (!file) return;
+    if (files.length === 0) return;
+
+    const remaining = MAX_UNIT_IMAGES - newImages.length;
+    if (remaining <= 0) {
+      setFeedback(
+        isAr
+          ? `الحد الأقصى ${MAX_UNIT_IMAGES} صور لكل عربية.`
+          : `Maximum ${MAX_UNIT_IMAGES} photos per unit.`
+      );
+      return;
+    }
+
+    const batch = files.slice(0, remaining);
     setUploadingNewImage(true);
     setFeedback(null);
     try {
-      const url = await compressAndUploadImage(file);
-      if (url) {
-        setNewImageUrl(url);
-        setFeedback(isAr ? 'تم تجهيز صورة العربية للحفظ الدائم.' : 'Vehicle photo ready.');
+      const processed: string[] = [];
+      for (const file of batch) {
+        const url = await compressAndUploadImage(file, MAX_MULTI_IMAGE_LENGTH);
+        if (url) processed.push(url);
+      }
+      if (processed.length > 0) {
+        setNewImages((prev) => [...prev, ...processed].slice(0, MAX_UNIT_IMAGES));
+        setFeedback(
+          files.length > remaining
+            ? isAr
+              ? `تمت إضافة ${processed.length} صور (الحد الأقصى ${MAX_UNIT_IMAGES} صور لكل عربية).`
+              : `Added ${processed.length} photos (max ${MAX_UNIT_IMAGES} per unit).`
+            : isAr
+              ? `تم تجهيز ${processed.length} صورة للحفظ.`
+              : `${processed.length} photo(s) ready.`
+        );
       }
     } catch {
-      setFeedback(isAr ? 'تعذر قراءة ملف الصورة.' : 'Could not process image file.');
+      setFeedback(isAr ? 'تعذر قراءة ملفات الصور.' : 'Could not process image files.');
     } finally {
       setUploadingNewImage(false);
     }
   }
 
-  async function handleExistingUnitImage(unitId: string, e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+  function handleAddNewImageUrl() {
+    const trimmed = newImageUrlDraft.trim();
+    if (!trimmed) return;
+    if (newImages.length >= MAX_UNIT_IMAGES) {
+      setFeedback(
+        isAr
+          ? `الحد الأقصى ${MAX_UNIT_IMAGES} صور لكل عربية.`
+          : `Maximum ${MAX_UNIT_IMAGES} photos per unit.`
+      );
+      return;
+    }
+    if (!isAllowedImageUrl(trimmed) || trimmed.length > MAX_MULTI_IMAGE_LENGTH) {
+      setFeedback(
+        isAr
+          ? 'الصق رابط صورة صحيح يبدأ بـ https://'
+          : 'Paste a valid image URL starting with https://'
+      );
+      return;
+    }
+    setNewImages((prev) => [...prev, trimmed].slice(0, MAX_UNIT_IMAGES));
+    setNewImageUrlDraft('');
+    setFeedback(null);
+  }
+
+  async function normalizeExistingGallery(unit: TruckUnit): Promise<string[]> {
+    const raw = getUnitGallery(unit);
+    const out: string[] = [];
+    for (const item of raw) {
+      const clean = await shrinkDataUrlIfNeeded(item);
+      if (clean) out.push(clean);
+    }
+    return out;
+  }
+
+  async function handleExistingUnitImages(unit: TruckUnit, e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (!file) return;
+    if (files.length === 0) return;
+
+    const current = getUnitGallery(unit);
+    const remaining = MAX_UNIT_IMAGES - current.length;
+    if (remaining <= 0) {
+      setFeedback(
+        isAr
+          ? `الحد الأقصى ${MAX_UNIT_IMAGES} صور لكل عربية — احذف صورة لإضافة غيرها.`
+          : `Maximum ${MAX_UNIT_IMAGES} photos per unit. Remove one first.`
+      );
+      return;
+    }
+
     const ok = await ensureCloudVerified();
     if (!ok) return;
-    setUploadingUnitId(unitId);
+
+    setUploadingUnitId(unit.id);
+    setExpandedPhotosUnitId(unit.id);
     setFeedback(null);
     try {
-      const url = await compressAndUploadImage(file);
-      if (url) {
-        await updateUnitOverride(unitId, {image: url});
+      const baseGallery = await normalizeExistingGallery(unit);
+      const batch = files.slice(0, MAX_UNIT_IMAGES - baseGallery.length);
+      const added: string[] = [];
+      for (const file of batch) {
+        const url = await compressAndUploadImage(file, MAX_MULTI_IMAGE_LENGTH);
+        if (url) added.push(url);
+      }
+      if (added.length > 0) {
+        const nextImages = [...baseGallery, ...added].slice(0, MAX_UNIT_IMAGES);
+        await updateUnitOverride(unit.id, {images: nextImages});
       }
     } catch {
-      setFeedback(isAr ? 'تعذر تحديث صورة الوحدة.' : 'Could not update unit photo.');
+      setFeedback(isAr ? 'تعذر إضافة صور للوحدة.' : 'Could not add unit photos.');
+    } finally {
+      setUploadingUnitId(null);
+    }
+  }
+
+  async function handleAddExistingUnitUrl(unit: TruckUnit) {
+    const rawUrl = (unitUrlDrafts[unit.id] || '').trim();
+    if (!rawUrl) return;
+    if (!isAllowedImageUrl(rawUrl) || rawUrl.length > MAX_MULTI_IMAGE_LENGTH) {
+      setFeedback(
+        isAr
+          ? 'الصق رابط صورة صحيح يبدأ بـ https://'
+          : 'Paste a valid image URL starting with https://'
+      );
+      return;
+    }
+    const ok = await ensureCloudVerified();
+    if (!ok) return;
+    setUploadingUnitId(unit.id);
+    try {
+      const baseGallery = await normalizeExistingGallery(unit);
+      if (baseGallery.length >= MAX_UNIT_IMAGES) {
+        setFeedback(
+          isAr
+            ? `الحد الأقصى ${MAX_UNIT_IMAGES} صور لكل عربية.`
+            : `Maximum ${MAX_UNIT_IMAGES} photos per unit.`
+        );
+        return;
+      }
+      await updateUnitOverride(unit.id, {images: [...baseGallery, rawUrl]});
+      setUnitUrlDrafts((prev) => ({...prev, [unit.id]: ''}));
+    } finally {
+      setUploadingUnitId(null);
+    }
+  }
+
+  async function handleSetExistingMainPhoto(unit: TruckUnit, idx: number) {
+    if (idx <= 0) return;
+    const ok = await ensureCloudVerified();
+    if (!ok) return;
+    setUploadingUnitId(unit.id);
+    try {
+      const baseGallery = await normalizeExistingGallery(unit);
+      if (idx >= baseGallery.length) return;
+      const chosen = baseGallery[idx];
+      const next = [chosen, ...baseGallery.filter((_, i) => i !== idx)];
+      await updateUnitOverride(unit.id, {images: next});
+    } finally {
+      setUploadingUnitId(null);
+    }
+  }
+
+  async function handleRemoveExistingPhoto(unit: TruckUnit, idx: number) {
+    const ok = await ensureCloudVerified();
+    if (!ok) return;
+    setUploadingUnitId(unit.id);
+    try {
+      const baseGallery = await normalizeExistingGallery(unit);
+      const next = baseGallery.filter((_, i) => i !== idx);
+      await updateUnitOverride(unit.id, {images: next});
     } finally {
       setUploadingUnitId(null);
     }
@@ -487,7 +677,13 @@ export function OwnerDashboard({
 
   async function updateUnitOverride(
     id: string,
-    patch: {price?: number; status?: 'available' | 'reserved' | 'sold'; image?: string; deleted?: boolean}
+    patch: {
+      price?: number;
+      status?: 'available' | 'reserved' | 'sold';
+      image?: string;
+      images?: string[];
+      deleted?: boolean;
+    }
   ) {
     if (!auth.token) return;
     const ok = await ensureCloudVerified();
@@ -531,6 +727,17 @@ export function OwnerDashboard({
       return;
     }
 
+    const pendingUrl = newImageUrlDraft.trim();
+    const combinedImages = [...newImages];
+    if (
+      pendingUrl &&
+      combinedImages.length < MAX_UNIT_IMAGES &&
+      isAllowedImageUrl(pendingUrl) &&
+      pendingUrl.length <= MAX_MULTI_IMAGE_LENGTH
+    ) {
+      combinedImages.push(pendingUrl);
+    }
+
     setSavingUnit(true);
     setFeedback(null);
     try {
@@ -543,11 +750,12 @@ export function OwnerDashboard({
         power: Number(newPower) || 0,
         payload: Number(newPayload) || 0,
         mileage: Number(newMileage) || 0,
-        image: newImageUrl.trim() || undefined,
+        images: combinedImages.length > 0 ? combinedImages : undefined,
         stock: 1,
       });
       setNewNameAr('');
-      setNewImageUrl('');
+      setNewImages([]);
+      setNewImageUrlDraft('');
       setFeedback(isAr ? 'تمت إضافة الوحدة وحفظها نهائياً في المعرض.' : 'Unit added and saved permanently.');
       await onRefreshFleet();
     } catch (err: unknown) {
@@ -1115,59 +1323,118 @@ export function OwnerDashboard({
                   <span>{isAr ? 'إضافة وحدة جديدة للمعرض' : 'Add New Showroom Unit'}</span>
                 </h3>
 
-                {/* Vehicle Photo Upload / URL */}
+                {/* Vehicle Multi-Photo Upload / URL */}
                 <div className="mb-4 rounded-xl border border-dashed border-background-300 bg-background-50 p-3.5">
-                  <label className="mb-2 block text-xs font-bold text-foreground-800">
-                    {isAr ? 'صورة العربية / الوحدة' : 'Vehicle Photo'}
-                  </label>
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                    <label className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-foreground-950 px-4 text-xs font-bold text-background-50 transition-colors hover:bg-foreground-800 shrink-0">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-foreground-800">
+                      {isAr ? 'صور العربية / الوحدة' : 'Vehicle Photos'}
+                    </label>
+                    <span className="text-[11px] font-bold text-foreground-500 tabular-nums">
+                      {newImages.length} / {MAX_UNIT_IMAGES} {isAr ? 'صور' : 'photos'}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                    <label
+                      className={`inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-foreground-950 px-4 text-xs font-bold text-background-50 transition-colors hover:bg-foreground-800 shrink-0 ${
+                        uploadingNewImage || newImages.length >= MAX_UNIT_IMAGES
+                          ? 'cursor-not-allowed opacity-60'
+                          : 'cursor-pointer'
+                      }`}
+                    >
                       <ImagePlus className="h-4 w-4 text-primary-400" />
                       <span>
                         {uploadingNewImage
                           ? isAr
-                            ? 'جاري رفع الصورة...'
-                            : 'Uploading...'
-                          : isAr
-                            ? 'اختر صورة من الموبايل أو الجهاز'
-                            : 'Upload Photo'}
+                            ? 'جاري تجهيز الصور...'
+                            : 'Processing...'
+                          : newImages.length >= MAX_UNIT_IMAGES
+                            ? isAr
+                              ? 'اكتمل الحد الأقصى (6)'
+                              : 'Max 6 reached'
+                            : isAr
+                              ? 'اختر صور من الموبايل (حتى 6)'
+                              : 'Choose Photos (up to 6)'}
                       </span>
                       <input
                         type="file"
                         accept="image/jpeg,image/png,image/webp,image/*"
-                        onChange={handleNewImageFile}
-                        disabled={uploadingNewImage}
+                        multiple
+                        onChange={handleNewImageFiles}
+                        disabled={uploadingNewImage || newImages.length >= MAX_UNIT_IMAGES}
                         className="sr-only"
                       />
                     </label>
 
-                    <input
-                      type="text"
-                      inputMode="url"
-                      dir="ltr"
-                      value={newImageUrl}
-                      onChange={(e) => setNewImageUrl(e.target.value)}
-                      placeholder={isAr ? 'أو الصق رابط صورة (https://...)' : 'Or paste image URL (https://...)'}
-                      className="h-10 flex-1 rounded-lg border border-background-300 bg-background-50 px-3 text-xs text-foreground-950 placeholder:text-foreground-400"
-                    />
-                  </div>
-
-                  {newImageUrl && (
-                    <div className="mt-3 flex items-center gap-3">
-                      <img
-                        src={newImageUrl}
-                        alt={isAr ? 'معاينة صورة العربية' : 'Preview'}
-                        referrerPolicy="no-referrer"
-                        className="h-16 w-24 rounded-lg border border-background-300 object-cover"
+                    <div className="flex flex-1 items-center gap-2">
+                      <input
+                        type="text"
+                        inputMode="url"
+                        dir="ltr"
+                        value={newImageUrlDraft}
+                        onChange={(e) => setNewImageUrlDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddNewImageUrl();
+                          }
+                        }}
+                        placeholder={isAr ? 'أو الصق رابط صورة (https://...)' : 'Or paste image URL (https://...)'}
+                        className="h-10 flex-1 rounded-lg border border-background-300 bg-background-50 px-3 text-xs text-foreground-950 placeholder:text-foreground-400"
                       />
                       <button
                         type="button"
-                        onClick={() => setNewImageUrl('')}
-                        className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-background-300 px-2.5 text-xs font-semibold text-accent-700 hover:bg-accent-600/10"
+                        onClick={handleAddNewImageUrl}
+                        disabled={!newImageUrlDraft.trim() || newImages.length >= MAX_UNIT_IMAGES}
+                        className="h-10 cursor-pointer rounded-lg border border-background-300 bg-background-100 px-3 text-xs font-bold text-foreground-900 hover:border-foreground-950 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
                       >
-                        <X className="h-3.5 w-3.5" />
-                        <span>{isAr ? 'إزالة الصورة' : 'Remove'}</span>
+                        {isAr ? 'إضافة' : 'Add'}
                       </button>
+                    </div>
+                  </div>
+
+                  {newImages.length > 0 && (
+                    <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6">
+                      {newImages.map((imgSrc, idx) => (
+                        <div
+                          key={`${idx}-${imgSrc.slice(-16)}`}
+                          className={`group relative overflow-hidden rounded-lg border-2 ${
+                            idx === 0 ? 'border-primary-600' : 'border-background-300'
+                          }`}
+                        >
+                          <img
+                            src={imgSrc}
+                            alt={isAr ? `صورة ${idx + 1}` : `Photo ${idx + 1}`}
+                            referrerPolicy="no-referrer"
+                            className="aspect-[4/3] w-full object-cover"
+                          />
+                          <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-foreground-950/75 px-1.5 py-1 text-[10px] font-bold text-white">
+                            {idx === 0 ? (
+                              <span className="text-primary-300">{isAr ? 'رئيسية' : 'Main'}</span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setNewImages((prev) => [prev[idx], ...prev.filter((_, i) => i !== idx)])
+                                }
+                                title={isAr ? 'تعيين كصورة رئيسية' : 'Set as main photo'}
+                                className="inline-flex cursor-pointer items-center gap-0.5 text-white hover:text-primary-300"
+                              >
+                                <Star className="h-3 w-3" />
+                                <span>{isAr ? 'رئيسية' : 'Main'}</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setNewImages((prev) => prev.filter((_, i) => i !== idx))}
+                              aria-label={isAr ? 'حذف الصورة' : 'Remove photo'}
+                              className="cursor-pointer text-white/90 hover:text-rose-400"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
@@ -1315,89 +1582,199 @@ export function OwnerDashboard({
 
                 {fleet.map((unit) => {
                   const editedPrice = priceEdits[unit.id] ?? String(unit.price);
+                  const gallery = getUnitGallery(unit);
+                  const photosOpen = expandedPhotosUnitId === unit.id;
+                  const unitUrlDraft = unitUrlDrafts[unit.id] || '';
                   return (
                     <div
                       key={unit.id}
-                      className="flex flex-col justify-between gap-3 rounded-xl border border-background-200 bg-background-50 p-3.5 md:flex-row md:items-center"
+                      className="rounded-xl border border-background-200 bg-background-50 p-3.5"
                     >
-                      <div className="flex items-center gap-3">
-                        <img
-                          src={unit.image}
-                          alt={isAr ? unit.nameAr : unit.nameEn}
-                          referrerPolicy="no-referrer"
-                          className="h-14 w-20 shrink-0 rounded-lg border border-background-200 object-cover"
-                        />
-                        <div>
-                          <p className="text-sm font-bold text-foreground-950">
-                            {isAr ? unit.nameAr : unit.nameEn}
-                          </p>
-                          <p className="text-xs text-foreground-500 tabular-nums">
-                            {unit.year} · {unit.mileage.toLocaleString('en-US')} km
-                          </p>
+                      <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={unit.image}
+                            alt={isAr ? unit.nameAr : unit.nameEn}
+                            referrerPolicy="no-referrer"
+                            className="h-14 w-20 shrink-0 rounded-lg border border-background-200 object-cover"
+                          />
+                          <div>
+                            <p className="text-sm font-bold text-foreground-950">
+                              {isAr ? unit.nameAr : unit.nameEn}
+                            </p>
+                            <p className="text-xs text-foreground-500 tabular-nums">
+                              {unit.year} · {unit.mileage.toLocaleString('en-US')} km · {gallery.length}{' '}
+                              {isAr ? 'صور' : 'photos'}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedPhotosUnitId((prev) => (prev === unit.id ? null : unit.id))
+                            }
+                            className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                              photosOpen
+                                ? 'border-primary-600 bg-primary-50 text-primary-800'
+                                : 'border-background-300 bg-background-100 text-foreground-800 hover:border-foreground-950'
+                            }`}
+                          >
+                            <Camera className="h-3.5 w-3.5 text-primary-600" />
+                            <span>
+                              {uploadingUnitId === unit.id
+                                ? isAr
+                                  ? 'جاري الحفظ...'
+                                  : 'Saving...'
+                                : isAr
+                                  ? `الصور (${gallery.length})`
+                                  : `Photos (${gallery.length})`}
+                            </span>
+                          </button>
+
+                          <input
+                            type="number"
+                            value={editedPrice}
+                            onChange={(e) =>
+                              setPriceEdits((prev) => ({...prev, [unit.id]: e.target.value}))
+                            }
+                            className="h-9 w-28 rounded-lg border border-background-300 bg-background-50 px-2.5 text-xs font-semibold text-foreground-950 tabular-nums"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateUnitOverride(unit.id, {price: Number(editedPrice) || unit.price})
+                            }
+                            className="h-9 cursor-pointer rounded-lg bg-foreground-950 px-3 text-xs font-semibold text-background-50 hover:bg-foreground-800"
+                          >
+                            {isAr ? 'حفظ السعر' : 'Save Price'}
+                          </button>
+                          <select
+                            value={unit.status}
+                            onChange={(e) =>
+                              updateUnitOverride(unit.id, {
+                                status: e.target.value as 'available' | 'reserved' | 'sold',
+                              })
+                            }
+                            className="h-9 rounded-lg border border-background-300 bg-background-50 px-2.5 text-xs font-semibold text-foreground-900"
+                          >
+                            <option value="available">{isAr ? 'متاح' : 'Available'}</option>
+                            <option value="reserved">{isAr ? 'محجوز' : 'Reserved'}</option>
+                            <option value="sold">{isAr ? 'تم البيع' : 'Sold'}</option>
+                          </select>
+                          <button
+                            type="button"
+                            disabled={deletingUnitId === unit.id}
+                            onClick={() => updateUnitOverride(unit.id, {deleted: true})}
+                            title={isAr ? 'حذف الوحدة نهائياً' : 'Delete unit permanently'}
+                            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-background-300 text-accent-700 hover:bg-accent-600/10 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-background-300 bg-background-100 px-3 text-xs font-semibold text-foreground-800 hover:border-foreground-950">
-                          <Camera className="h-3.5 w-3.5 text-primary-600" />
-                          <span>
-                            {uploadingUnitId === unit.id
-                              ? isAr
-                                ? 'جاري الرفع...'
-                                : 'Uploading...'
-                              : isAr
-                                ? 'تغيير الصورة'
-                                : 'Photo'}
-                          </span>
-                          <input
-                            type="file"
-                            accept="image/jpeg,image/png,image/webp,image/*"
-                            onChange={(e) => handleExistingUnitImage(unit.id, e)}
-                            disabled={uploadingUnitId === unit.id}
-                            className="sr-only"
-                          />
-                        </label>
+                      {photosOpen && (
+                        <div className="mt-3.5 rounded-xl border border-dashed border-background-300 bg-background-100/70 p-3">
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                            <label
+                              className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-foreground-950 px-3.5 text-xs font-bold text-background-50 hover:bg-foreground-800 shrink-0 ${
+                                uploadingUnitId === unit.id || gallery.length >= MAX_UNIT_IMAGES
+                                  ? 'cursor-not-allowed opacity-60'
+                                  : 'cursor-pointer'
+                              }`}
+                            >
+                              <ImagePlus className="h-3.5 w-3.5 text-primary-400" />
+                              <span>
+                                {gallery.length >= MAX_UNIT_IMAGES
+                                  ? isAr
+                                    ? 'اكتمل الحد الأقصى (6)'
+                                    : 'Max 6 reached'
+                                  : isAr
+                                    ? `إضافة صور (${gallery.length}/${MAX_UNIT_IMAGES})`
+                                    : `Add Photos (${gallery.length}/${MAX_UNIT_IMAGES})`}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp,image/*"
+                                multiple
+                                onChange={(e) => handleExistingUnitImages(unit, e)}
+                                disabled={uploadingUnitId === unit.id || gallery.length >= MAX_UNIT_IMAGES}
+                                className="sr-only"
+                              />
+                            </label>
 
-                        <input
-                          type="number"
-                          value={editedPrice}
-                          onChange={(e) =>
-                            setPriceEdits((prev) => ({...prev, [unit.id]: e.target.value}))
-                          }
-                          className="h-9 w-28 rounded-lg border border-background-300 bg-background-50 px-2.5 text-xs font-semibold text-foreground-950 tabular-nums"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateUnitOverride(unit.id, {price: Number(editedPrice) || unit.price})
-                          }
-                          className="h-9 cursor-pointer rounded-lg bg-foreground-950 px-3 text-xs font-semibold text-background-50 hover:bg-foreground-800"
-                        >
-                          {isAr ? 'حفظ السعر' : 'Save Price'}
-                        </button>
-                        <select
-                          value={unit.status}
-                          onChange={(e) =>
-                            updateUnitOverride(unit.id, {
-                              status: e.target.value as 'available' | 'reserved' | 'sold',
-                            })
-                          }
-                          className="h-9 rounded-lg border border-background-300 bg-background-50 px-2.5 text-xs font-semibold text-foreground-900"
-                        >
-                          <option value="available">{isAr ? 'متاح' : 'Available'}</option>
-                          <option value="reserved">{isAr ? 'محجوز' : 'Reserved'}</option>
-                          <option value="sold">{isAr ? 'تم البيع' : 'Sold'}</option>
-                        </select>
-                        <button
-                          type="button"
-                          disabled={deletingUnitId === unit.id}
-                          onClick={() => updateUnitOverride(unit.id, {deleted: true})}
-                          title={isAr ? 'حذف الوحدة نهائياً' : 'Delete unit permanently'}
-                          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-background-300 text-accent-700 hover:bg-accent-600/10 disabled:opacity-50"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
+                            <div className="flex flex-1 items-center gap-2">
+                              <input
+                                type="text"
+                                inputMode="url"
+                                dir="ltr"
+                                value={unitUrlDraft}
+                                onChange={(e) =>
+                                  setUnitUrlDrafts((prev) => ({...prev, [unit.id]: e.target.value}))
+                                }
+                                placeholder={isAr ? 'أو الصق رابط صورة (https://...)' : 'Or paste URL...'}
+                                className="h-9 flex-1 rounded-lg border border-background-300 bg-background-50 px-2.5 text-xs text-foreground-950 placeholder:text-foreground-400"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void handleAddExistingUnitUrl(unit)}
+                                disabled={
+                                  !unitUrlDraft.trim() ||
+                                  uploadingUnitId === unit.id ||
+                                  gallery.length >= MAX_UNIT_IMAGES
+                                }
+                                className="h-9 cursor-pointer rounded-lg border border-background-300 bg-background-50 px-3 text-xs font-bold text-foreground-900 hover:border-foreground-950 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {isAr ? 'إضافة' : 'Add'}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6">
+                            {gallery.map((imgSrc, idx) => (
+                              <div
+                                key={`${unit.id}-img-${idx}-${imgSrc.slice(-12)}`}
+                                className={`relative overflow-hidden rounded-lg border-2 ${
+                                  idx === 0 ? 'border-primary-600' : 'border-background-300'
+                                }`}
+                              >
+                                <img
+                                  src={imgSrc}
+                                  alt={`${isAr ? unit.nameAr : unit.nameEn} ${idx + 1}`}
+                                  referrerPolicy="no-referrer"
+                                  className="aspect-[4/3] w-full object-cover"
+                                />
+                                <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-foreground-950/75 px-1.5 py-1 text-[10px] font-bold text-white">
+                                  {idx === 0 ? (
+                                    <span className="text-primary-300">{isAr ? 'رئيسية' : 'Main'}</span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={uploadingUnitId === unit.id}
+                                      onClick={() => void handleSetExistingMainPhoto(unit, idx)}
+                                      className="inline-flex cursor-pointer items-center gap-0.5 hover:text-primary-300 disabled:opacity-50"
+                                    >
+                                      <Star className="h-3 w-3" />
+                                      <span>{isAr ? 'رئيسية' : 'Main'}</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={uploadingUnitId === unit.id}
+                                    onClick={() => void handleRemoveExistingPhoto(unit, idx)}
+                                    aria-label={isAr ? 'حذف الصورة' : 'Delete photo'}
+                                    className="cursor-pointer hover:text-rose-400 disabled:opacity-50"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}

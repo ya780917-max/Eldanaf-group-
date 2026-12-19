@@ -1,9 +1,9 @@
 @import "tailwindcss";
 
 @theme {
-  --font-heading: "Outfit", "Cairo", sans-serif;
-  --font-body: "Cairo", "Outfit", system-ui, sans-serif;
-  --font-label: "Outfit", "Cairo", sans-serif;
+  --font-heading: "Alexandria", "IBM Plex Sans Arabic", sans-serif;
+  --font-body: "IBM Plex Sans Arabic", "Alexandria", system-ui, sans-serif;
+  --font-label: "Alexandria", "IBM Plex Sans Arabic", sans-serif;
 
   /* Warm Architectural Stone & Alabaster Neutrals */
   --color-background-50: oklch(0.99 0.003 70);

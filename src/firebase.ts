@@ -26,7 +26,10 @@ function initDb(): Firestore {
   try {
     return initializeFirestore(
       app,
-      {experimentalForceLongPolling: true},
+      {
+        experimentalAutoDetectLongPolling: true,
+        experimentalLongPollingOptions: {timeoutSeconds: 15},
+      },
       firebaseConfig.firestoreDatabaseId
     );
   } catch {
@@ -106,16 +109,34 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function testConnection() {
+async function testConnection(retried = false): Promise<void> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return;
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
+      if (!retried) {
+        window.setTimeout(() => {
+          void testConnection(true);
+        }, 2500);
+        return;
+      }
       console.error('Please check your Firebase configuration.');
     }
   }
 }
 
 if (typeof window !== 'undefined') {
-  void testConnection();
+  const runCheck = () => {
+    window.setTimeout(() => {
+      void testConnection();
+    }, 1500);
+  };
+  if (document.readyState === 'complete') {
+    runCheck();
+  } else {
+    window.addEventListener('load', runCheck, {once: true});
+  }
 }

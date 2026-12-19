@@ -27,6 +27,7 @@ export interface TruckUnit {
   featuresAr: string[];
   featuresEn: string[];
   image: string;
+  images?: string[];
   isCustom?: boolean;
 }
 
@@ -43,6 +44,7 @@ export interface ServerFleetOverride {
   stock?: number;
   status?: 'available' | 'reserved' | 'sold';
   image?: string;
+  images?: string[];
   isCustom?: boolean;
   deleted?: boolean;
 }
@@ -72,6 +74,14 @@ export function mergeFleetWithOverrides(
     .map((unit) => {
       const ov = overrideMap.get(unit.id);
       if (!ov) return unit;
+      const mergedImages =
+        ov.images && ov.images.length > 0
+          ? ov.images
+          : ov.image
+            ? [ov.image]
+            : unit.images && unit.images.length > 0
+              ? unit.images
+              : [unit.image];
       return {
         ...unit,
         price: ov.price ?? unit.price,
@@ -79,7 +89,8 @@ export function mergeFleetWithOverrides(
         year: ov.year ?? unit.year,
         mileage: ov.mileage ?? unit.mileage,
         status: ov.status ?? unit.status,
-        image: ov.image ?? unit.image,
+        image: mergedImages[0] || unit.image,
+        images: mergedImages,
       };
     });
 
@@ -87,6 +98,12 @@ export function mergeFleetWithOverrides(
     .filter((o) => o.isCustom && !o.deleted)
     .map((o) => {
       const cat: CategoryId = o.category ?? 'rear';
+      const resolvedImages =
+        o.images && o.images.length > 0
+          ? o.images
+          : o.image
+            ? [o.image]
+            : [CATEGORY_IMAGES[cat]];
       return {
         id: o.id,
         nameAr: o.nameAr || 'وحدة معرض الدنف جروب',
@@ -110,7 +127,8 @@ export function mergeFleetWithOverrides(
         warranty: 6,
         featuresAr: ['فحص ورشة كامل', 'ملف صيانة موثق'],
         featuresEn: ['Full workshop check', 'Documented history'],
-        image: o.image || CATEGORY_IMAGES[cat],
+        image: resolvedImages[0] || CATEGORY_IMAGES[cat],
+        images: resolvedImages,
         isCustom: true,
       };
     });

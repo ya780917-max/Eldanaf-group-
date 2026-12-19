@@ -1,18 +1,28 @@
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
+import {AnimatePresence, motion} from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
   Award,
+  Camera,
+  Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
   CreditCard,
   Facebook,
+  Heart,
   Lock,
   MapPin,
   MessageCircle,
   Phone,
   QrCode,
+  Scale,
   Search,
+  Share2,
   ShieldCheck,
+  SlidersHorizontal,
   Truck,
   Wrench,
   X,
@@ -20,6 +30,13 @@ import {
 import type {Lang} from '../data/i18n';
 import {CATEGORIES, HERO_IMAGE, type CategoryId, type TruckUnit} from '../data/fleet';
 import {createInquiryInFirestore} from '../services/firestoreData';
+import {
+  AnimatedCounter,
+  InspectionChecklist,
+  ShowroomOpenStatus,
+  TestimonialsCarousel,
+  UnitComparisonModal,
+} from './InteractiveTools';
 
 const GOOGLE_MAPS_URL =
   'https://www.google.com/maps/search/?api=1&query=ALDANAF%20GROUP%20Mansoura%20Dakahlia%20Egypt';
@@ -30,11 +47,15 @@ function TruckImage({
   fallbackSrc,
   alt,
   className,
+  loading = 'lazy',
+  fetchPriority,
 }: {
   src: string;
   fallbackSrc?: string;
   alt: string;
   className?: string;
+  loading?: 'lazy' | 'eager';
+  fetchPriority?: 'high' | 'low' | 'auto';
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [failedCompletely, setFailedCompletely] = useState(false);
@@ -56,6 +77,9 @@ function TruckImage({
     <img
       src={activeSrc}
       alt={alt}
+      loading={loading}
+      decoding="async"
+      fetchPriority={fetchPriority}
       referrerPolicy="no-referrer"
       onError={() => {
         if (fallbackSrc && activeSrc !== fallbackSrc) {
@@ -139,6 +163,8 @@ export function HeroSection({
               <TruckImage
                 src={HERO_IMAGE}
                 alt={t('brand.name')}
+                loading="eager"
+                fetchPriority="high"
                 className="h-full w-full object-cover object-center"
               />
             </div>
@@ -153,9 +179,12 @@ export function HeroSection({
                   <MapPin className="h-4 w-4" />
                 </span>
                 <div>
-                  <p className="text-[11px] font-semibold text-primary-300">
-                    {t('quote.showroom')}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                    <p className="text-[11px] font-semibold text-primary-300">
+                      {t('quote.showroom')}
+                    </p>
+                    <ShowroomOpenStatus lang={lang} />
+                  </div>
                   <p className="text-xs font-bold text-white sm:text-sm">{t('quote.address')}</p>
                 </div>
               </a>
@@ -171,21 +200,32 @@ export function HeroSection({
           </div>
         </div>
 
-        {/* Full-Width 4-Column KPI Ribbon */}
+        {/* Full-Width 4-Column KPI Ribbon with Animated Counters */}
         <div className="mt-8 grid grid-cols-2 divide-y divide-background-50/12 rounded-2xl border border-background-50/12 bg-background-50/[0.03] md:grid-cols-4 md:divide-x md:divide-y-0 rtl:md:divide-x-reverse">
-          {[
-            {value: '+1,200', key: 'stats.trucks'},
-            {value: '18', key: 'stats.years'},
-            {value: '24/7', key: 'stats.support'},
-            {value: '98%', key: 'stats.satisfaction'},
-          ].map((stat) => (
-            <div key={stat.key} className="px-6 py-5">
-              <p className="font-heading text-2xl font-extrabold text-primary-400 tabular-nums md:text-3xl">
-                {stat.value}
-              </p>
-              <p className="mt-1 text-xs font-medium text-background-300">{t(stat.key)}</p>
-            </div>
-          ))}
+          <div className="px-6 py-5">
+            <p className="font-heading text-2xl font-extrabold text-primary-400 tabular-nums md:text-3xl">
+              <AnimatedCounter value={1200} prefix="+" />
+            </p>
+            <p className="mt-1 text-xs font-medium text-background-300">{t('stats.trucks')}</p>
+          </div>
+          <div className="px-6 py-5">
+            <p className="font-heading text-2xl font-extrabold text-primary-400 tabular-nums md:text-3xl">
+              <AnimatedCounter value={18} />
+            </p>
+            <p className="mt-1 text-xs font-medium text-background-300">{t('stats.years')}</p>
+          </div>
+          <div className="px-6 py-5">
+            <p className="font-heading text-2xl font-extrabold text-primary-400 tabular-nums md:text-3xl" dir="ltr">
+              24/7
+            </p>
+            <p className="mt-1 text-xs font-medium text-background-300">{t('stats.support')}</p>
+          </div>
+          <div className="px-6 py-5">
+            <p className="font-heading text-2xl font-extrabold text-primary-400 tabular-nums md:text-3xl">
+              <AnimatedCounter value={98} suffix="%" />
+            </p>
+            <p className="mt-1 text-xs font-medium text-background-300">{t('stats.satisfaction')}</p>
+          </div>
         </div>
       </div>
     </section>
@@ -196,10 +236,12 @@ export function HeroSection({
 export function CategoriesSection({
   lang,
   t,
+  fleet = [],
   onSelectCategory,
 }: {
   lang: Lang;
   t: (k: string) => string;
+  fleet?: TruckUnit[];
   onSelectCategory: (cat: CategoryId) => void;
 }) {
   const isAr = lang === 'ar';
@@ -222,10 +264,15 @@ export function CategoriesSection({
         <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-6">
           {CATEGORIES.map((cat, index) => {
             const isMarquee = index < 2;
+            const count = fleet.filter((u) => u.category === cat.id).length;
             return (
-              <a
+              <motion.a
                 key={cat.id}
                 href="#fleet"
+                initial={{opacity: 0, y: 16}}
+                whileInView={{opacity: 1, y: 0}}
+                viewport={{once: true, amount: 0.2}}
+                transition={{duration: 0.3, delay: index * 0.05}}
                 onClick={() => onSelectCategory(cat.id)}
                 className={`group relative block overflow-hidden rounded-2xl border border-background-200 bg-foreground-950 ${
                   isMarquee ? 'h-72 lg:col-span-3' : 'h-64 lg:col-span-2'
@@ -242,13 +289,23 @@ export function CategoriesSection({
                     <h3 className="font-heading text-xl font-bold text-background-50">
                       {t(cat.nameKey)}
                     </h3>
-                    <p className="mt-1 text-xs leading-5 text-background-200">{t(cat.descKey)}</p>
+                    <p className="mt-1 text-xs leading-5 text-background-200">
+                      {t(cat.descKey)}
+                      {count > 0 && (
+                        <>
+                          <span aria-hidden="true"> · </span>
+                          <span className="font-bold text-primary-300 tabular-nums">
+                            {count} {isAr ? 'وحدة' : count === 1 ? 'unit' : 'units'}
+                          </span>
+                        </>
+                      )}
+                    </p>
                   </div>
                   <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-600 text-white transition-transform duration-200 group-hover:scale-105">
                     {isAr ? <ArrowLeft className="h-4 w-4" /> : <ArrowRight className="h-4 w-4" />}
                   </span>
                 </div>
-              </a>
+              </motion.a>
             );
           })}
         </div>
@@ -258,6 +315,8 @@ export function CategoriesSection({
 }
 
 /* ----------------------------- Fleet & Details ---------------------------- */
+const FAVORITES_STORAGE_KEY = 'eldanaf_favorites_v1';
+
 export function FleetSection({
   lang,
   t,
@@ -271,17 +330,76 @@ export function FleetSection({
   fleet: TruckUnit[];
   selectedCategory: CategoryId | 'all';
   onSelectCategory: (cat: CategoryId | 'all') => void;
-  onRequestQuote: (unitName: string) => void;
+  onRequestQuote: (unitName: string, note?: string) => void;
 }) {
   const isAr = lang === 'ar';
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<'newest' | 'priceAsc' | 'priceDesc' | 'power'>('newest');
   const [activeUnit, setActiveUnit] = useState<TruckUnit | null>(null);
+  const [activePhotoIdx, setActivePhotoIdx] = useState(0);
+  const [showFilters, setShowFilters] = useState(false);
+  const [yearFilter, setYearFilter] = useState<'all' | '2020plus' | 'older'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'available' | 'reserved' | 'sold'>('all');
+  const [onlySaved, setOnlySaved] = useState(false);
+  const [favorites, setFavorites] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(FAVORITES_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [copiedUnitId, setCopiedUnitId] = useState<string | null>(null);
+  const [quickDownPct, setQuickDownPct] = useState<number>(30);
+  const [quickMonths, setQuickMonths] = useState<number>(36);
+
+  const maxCatalogPrice = useMemo(() => {
+    const highest = fleet.reduce((m, u) => Math.max(m, u.price), 3500000);
+    return Math.ceil(highest / 250000) * 250000;
+  }, [fleet]);
+  const [maxPrice, setMaxPrice] = useState<number | null>(null);
+  const activeMaxPrice = maxPrice ?? maxCatalogPrice;
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(favorites));
+    } catch {
+      // ignore storage errors
+    }
+  }, [favorites]);
+
+  const toggleFavorite = (id: string) => {
+    setFavorites((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleCompare = (id: string) => {
+    setCompareIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 3) return [...prev.slice(1), id];
+      return [...prev, id];
+    });
+  };
+
+  const compareUnits = useMemo(
+    () => compareIds.map((id) => fleet.find((u) => u.id === id)).filter((u): u is TruckUnit => Boolean(u)),
+    [compareIds, fleet]
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return fleet
       .filter((u) => (selectedCategory === 'all' ? true : u.category === selectedCategory))
+      .filter((u) => (onlySaved ? favorites.includes(u.id) : true))
+      .filter((u) => (statusFilter === 'all' ? true : u.status === statusFilter))
+      .filter((u) => {
+        if (yearFilter === '2020plus') return u.year >= 2020;
+        if (yearFilter === 'older') return u.year < 2020;
+        return true;
+      })
+      .filter((u) => u.price <= activeMaxPrice)
       .filter((u) => {
         if (!q) return true;
         return (
@@ -296,7 +414,102 @@ export function FleetSection({
         if (sortBy === 'power') return b.power - a.power;
         return b.year - a.year;
       });
-  }, [fleet, selectedCategory, search, sortBy]);
+  }, [
+    fleet,
+    selectedCategory,
+    onlySaved,
+    favorites,
+    statusFilter,
+    yearFilter,
+    activeMaxPrice,
+    search,
+    sortBy,
+  ]);
+
+  const activeFilterCount =
+    (yearFilter !== 'all' ? 1 : 0) +
+    (statusFilter !== 'all' ? 1 : 0) +
+    (maxPrice !== null && maxPrice < maxCatalogPrice ? 1 : 0);
+
+  const resetAllFilters = () => {
+    setSearch('');
+    setYearFilter('all');
+    setStatusFilter('all');
+    setMaxPrice(null);
+    setOnlySaved(false);
+    onSelectCategory('all');
+  };
+
+  const activeGallery = useMemo(() => {
+    if (!activeUnit) return [];
+    if (activeUnit.images && activeUnit.images.length > 0) return activeUnit.images;
+    return activeUnit.image ? [activeUnit.image] : [];
+  }, [activeUnit]);
+
+  useEffect(() => {
+    setActivePhotoIdx(0);
+  }, [activeUnit?.id]);
+
+  useEffect(() => {
+    if (!activeUnit) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveUnit(null);
+        return;
+      }
+      if (activeGallery.length > 1) {
+        if (e.key === 'ArrowRight') {
+          setActivePhotoIdx((idx) =>
+            isAr ? (idx - 1 + activeGallery.length) % activeGallery.length : (idx + 1) % activeGallery.length
+          );
+          return;
+        }
+        if (e.key === 'ArrowLeft') {
+          setActivePhotoIdx((idx) =>
+            isAr ? (idx + 1) % activeGallery.length : (idx - 1 + activeGallery.length) % activeGallery.length
+          );
+          return;
+        }
+      }
+      const list = filtered.length > 0 ? filtered : fleet;
+      const idx = list.findIndex((u) => u.id === activeUnit.id);
+      if (idx < 0) return;
+      if (e.key === 'ArrowRight') {
+        const nextIdx = isAr ? (idx - 1 + list.length) % list.length : (idx + 1) % list.length;
+        setActiveUnit(list[nextIdx]);
+      } else if (e.key === 'ArrowLeft') {
+        const prevIdx = isAr ? (idx + 1) % list.length : (idx - 1 + list.length) % list.length;
+        setActiveUnit(list[prevIdx]);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeUnit, activeGallery.length, filtered, fleet, isAr]);
+
+  const browseList = filtered.length > 0 ? filtered : fleet;
+  const activeIdx = activeUnit ? browseList.findIndex((u) => u.id === activeUnit.id) : -1;
+
+  const quickMonthly = useMemo(() => {
+    if (!activeUnit) return 0;
+    const principal = activeUnit.price * (1 - quickDownPct / 100);
+    const monthlyRate = 0.16 / 12;
+    const factor = Math.pow(1 + monthlyRate, quickMonths);
+    return Math.round((principal * (monthlyRate * factor)) / (factor - 1));
+  }, [activeUnit, quickDownPct, quickMonths]);
+
+  const copyUnitSpecs = async (unit: TruckUnit) => {
+    const title = isAr ? unit.nameAr : unit.nameEn;
+    const summary = isAr
+      ? `${title} | السعر: ${unit.price.toLocaleString('en-US')} ج.م | القدرة: ${unit.power} حصان | العداد: ${unit.mileage.toLocaleString('en-US')} كم | معرض الدنف جروب بالمنصورة (01090050505)`
+      : `${title} | Price: ${unit.price.toLocaleString('en-US')} EGP | Power: ${unit.power} HP | Mileage: ${unit.mileage.toLocaleString('en-US')} km | Danf Group Mansoura (+201090050505)`;
+    try {
+      await navigator.clipboard.writeText(summary);
+      setCopiedUnitId(unit.id);
+      window.setTimeout(() => setCopiedUnitId(null), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   return (
     <section id="fleet" className="w-full scroll-mt-20 border-y border-background-200 bg-background-100 py-16 md:py-24">
@@ -316,9 +529,12 @@ export function FleetSection({
           <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-background-200 bg-background-50 p-1.5">
             <button
               type="button"
-              onClick={() => onSelectCategory('all')}
+              onClick={() => {
+                setOnlySaved(false);
+                onSelectCategory('all');
+              }}
               className={`cursor-pointer rounded-lg px-3.5 py-2 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
-                selectedCategory === 'all'
+                selectedCategory === 'all' && !onlySaved
                   ? 'bg-primary-600 text-white'
                   : 'text-foreground-600 hover:text-foreground-950'
               }`}
@@ -329,9 +545,12 @@ export function FleetSection({
               <button
                 key={cat.id}
                 type="button"
-                onClick={() => onSelectCategory(cat.id)}
+                onClick={() => {
+                  setOnlySaved(false);
+                  onSelectCategory(cat.id);
+                }}
                 className={`cursor-pointer rounded-lg px-3.5 py-2 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
-                  selectedCategory === cat.id
+                  selectedCategory === cat.id && !onlySaved
                     ? 'bg-primary-600 text-white'
                     : 'text-foreground-600 hover:text-foreground-950'
                 }`}
@@ -339,10 +558,24 @@ export function FleetSection({
                 {t(cat.nameKey)}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setOnlySaved((prev) => !prev)}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                onlySaved
+                  ? 'bg-accent-600 text-white'
+                  : 'text-foreground-600 hover:text-foreground-950'
+              }`}
+            >
+              <Heart className={`h-3.5 w-3.5 ${onlySaved ? 'fill-current' : ''}`} />
+              <span>
+                {isAr ? 'المحفوظة' : 'Saved'} ({favorites.length})
+              </span>
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative min-w-[220px] flex-1 sm:flex-initial">
+            <div className="relative min-w-[200px] flex-1 sm:flex-initial">
               <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground-400" />
               <input
                 type="search"
@@ -363,12 +596,122 @@ export function FleetSection({
               <option value="priceDesc">{t('catalog.sortPriceDesc')}</option>
               <option value="power">{t('catalog.sortPower')}</option>
             </select>
+
+            <button
+              type="button"
+              onClick={() => setShowFilters((s) => !s)}
+              className={`inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border px-3.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                showFilters || activeFilterCount > 0
+                  ? 'border-primary-600 bg-primary-50 text-primary-700'
+                  : 'border-background-300 bg-background-50 text-foreground-800 hover:border-foreground-950'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>
+                {isAr ? 'فلاتر متقدمة' : 'Filters'}
+                {activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+              </span>
+            </button>
           </div>
         </div>
 
-        <p className="mt-4 text-xs font-semibold text-foreground-500 tabular-nums">
-          {filtered.length} {t('catalog.results')}
-        </p>
+        {/* Collapsible Advanced Filters Panel */}
+        <AnimatePresence initial={false}>
+          {showFilters && (
+            <motion.div
+              initial={{opacity: 0, height: 0}}
+              animate={{opacity: 1, height: 'auto'}}
+              exit={{opacity: 0, height: 0}}
+              transition={{duration: 0.2}}
+              className="overflow-hidden"
+            >
+              <div className="mt-4 grid grid-cols-1 gap-5 rounded-2xl border border-background-200 bg-background-50 p-5 md:grid-cols-3">
+                <div>
+                  <span className="mb-2 block text-xs font-bold text-foreground-700">
+                    {isAr ? 'سنة الموديل' : 'Model Year'}
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      {id: 'all' as const, label: isAr ? 'الكل' : 'All'},
+                      {id: '2020plus' as const, label: isAr ? '2020 فأحدث' : '2020+'},
+                      {id: 'older' as const, label: isAr ? '2019 وأقدم' : '2019 & older'},
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setYearFilter(opt.id)}
+                        className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          yearFilter === opt.id
+                            ? 'border-foreground-950 bg-foreground-950 text-background-50'
+                            : 'border-background-300 text-foreground-700 hover:border-foreground-950'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <span className="mb-2 block text-xs font-bold text-foreground-700">
+                    {isAr ? 'حالة الوحدة' : 'Availability'}
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(['all', 'available', 'reserved', 'sold'] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setStatusFilter(st)}
+                        className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          statusFilter === st
+                            ? 'border-foreground-950 bg-foreground-950 text-background-50'
+                            : 'border-background-300 text-foreground-700 hover:border-foreground-950'
+                        }`}
+                      >
+                        {st === 'all' ? (isAr ? 'الكل' : 'All') : t(`status.${st}`)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xs font-bold text-foreground-700">
+                      {isAr ? 'الحد الأقصى للسعر' : 'Max Price'}
+                    </span>
+                    <span className="text-xs font-extrabold text-primary-600 tabular-nums">
+                      {activeMaxPrice.toLocaleString('en-US')} {t('fleet.egp')}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1000000}
+                    max={maxCatalogPrice}
+                    step={50000}
+                    value={activeMaxPrice}
+                    onChange={(e) => setMaxPrice(Number(e.target.value))}
+                    className="mt-3 h-2 w-full cursor-pointer appearance-none rounded-lg bg-background-200 accent-primary-600"
+                  />
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold text-foreground-500 tabular-nums">
+            {filtered.length} {t('catalog.results')}
+          </p>
+          {(activeFilterCount > 0 || onlySaved || search.trim() || selectedCategory !== 'all') && (
+            <button
+              type="button"
+              onClick={resetAllFilters}
+              className="cursor-pointer text-xs font-bold text-primary-600 underline underline-offset-4 hover:text-primary-700"
+            >
+              {t('catalog.reset')}
+            </button>
+          )}
+        </div>
 
         {/* Fleet Grid */}
         {filtered.length === 0 ? (
@@ -411,10 +754,7 @@ export function FleetSection({
               <p className="mt-1 text-sm text-foreground-600">{t('catalog.emptyDesc')}</p>
               <button
                 type="button"
-                onClick={() => {
-                  setSearch('');
-                  onSelectCategory('all');
-                }}
+                onClick={resetAllFilters}
                 className="mt-4 cursor-pointer rounded-lg bg-primary-600 px-5 py-2.5 text-xs font-bold text-white"
               >
                 {t('catalog.reset')}
@@ -427,6 +767,8 @@ export function FleetSection({
               const title = isAr ? unit.nameAr : unit.nameEn;
               const priceFormatted = unit.price.toLocaleString('en-US');
               const mileageFormatted = unit.mileage.toLocaleString('en-US');
+              const isFav = favorites.includes(unit.id);
+              const isCompared = compareIds.includes(unit.id);
               const unitWaUrl = `https://wa.me/201090050505?text=${encodeURIComponent(
                 isAr
                   ? `السلام عليكم، أستفسر عن الوحدة: ${title} (${priceFormatted} ج.م)`
@@ -434,26 +776,72 @@ export function FleetSection({
               )}`;
 
               return (
-                <article
+                <motion.article
                   key={unit.id}
-                  className="group flex flex-col overflow-hidden rounded-2xl border border-background-200 bg-background-50 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary-500/60 hover:shadow-lg"
+                  layout
+                  initial={{opacity: 0, y: 12}}
+                  animate={{opacity: 1, y: 0}}
+                  transition={{duration: 0.22}}
+                  className={`group flex flex-col overflow-hidden rounded-2xl border bg-background-50 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg ${
+                    isCompared
+                      ? 'border-primary-600 ring-1 ring-primary-500/40'
+                      : 'border-background-200 hover:border-primary-500/60'
+                  }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => setActiveUnit(unit)}
-                    className="relative block h-56 w-full cursor-pointer overflow-hidden bg-background-200 text-start"
-                  >
-                    <TruckImage
-                      src={unit.image}
-                      alt={title}
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                    />
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-foreground-950/85 to-transparent p-3.5">
+                  <div className="relative h-56 w-full overflow-hidden bg-background-200">
+                    <button
+                      type="button"
+                      onClick={() => setActiveUnit(unit)}
+                      className="block h-full w-full cursor-pointer text-start"
+                    >
+                      <TruckImage
+                        src={unit.image}
+                        alt={title}
+                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      />
+                    </button>
+
+                    {/* Top Interactive Controls: Favorite + Compare */}
+                    <div className="absolute end-3 top-3 flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleFavorite(unit.id)}
+                        aria-label={isFav ? (isAr ? 'إزالة من المحفوظة' : 'Remove favorite') : (isAr ? 'حفظ الوحدة' : 'Save unit')}
+                        className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg backdrop-blur-sm transition-colors ${
+                          isFav
+                            ? 'bg-accent-600 text-white'
+                            : 'bg-foreground-950/65 text-white hover:bg-accent-600'
+                        }`}
+                      >
+                        <Heart className={`h-4 w-4 ${isFav ? 'fill-current' : ''}`} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleCompare(unit.id)}
+                        aria-label={isCompared ? (isAr ? 'إزالة من المقارنة' : 'Remove from compare') : (isAr ? 'أضف للمقارنة' : 'Add to compare')}
+                        className={`flex h-9 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-[11px] font-bold backdrop-blur-sm transition-colors ${
+                          isCompared
+                            ? 'bg-primary-600 text-white'
+                            : 'bg-foreground-950/65 text-white hover:bg-primary-600'
+                        }`}
+                      >
+                        <Scale className="h-3.5 w-3.5" />
+                        <span>{isCompared ? (isAr ? 'محددة' : 'Added') : (isAr ? 'قارن' : 'Compare')}</span>
+                      </button>
+                    </div>
+
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-foreground-950/85 to-transparent p-3.5">
                       <span className="text-xs font-semibold text-background-50 tabular-nums">
                         {unit.year} · {t(`status.${unit.status}`)}
                       </span>
+                      {(unit.images?.length ?? 1) > 1 && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-primary-300 tabular-nums">
+                          <Camera className="h-3.5 w-3.5" />
+                          <span>{unit.images!.length}</span>
+                        </span>
+                      )}
                     </div>
-                  </button>
+                  </div>
 
                   <div className="flex flex-1 flex-col p-5">
                     <div className="flex items-center gap-2 text-xs text-foreground-500">
@@ -533,32 +921,138 @@ export function FleetSection({
                       </button>
                     </div>
                   </div>
-                </article>
+                </motion.article>
               );
             })}
           </div>
         )}
       </div>
 
-      {/* Two-Column Unit Details Modal */}
+      {/* Floating Comparison Bar (Opposite side of WhatsApp dock) */}
+      <AnimatePresence>
+        {compareUnits.length > 0 && (
+          <motion.div
+            initial={{opacity: 0, y: 20}}
+            animate={{opacity: 1, y: 0}}
+            exit={{opacity: 0, y: 20}}
+            className="fixed bottom-4 start-4 z-30 flex items-center gap-2 rounded-xl border border-primary-400/50 bg-foreground-950 px-3 py-2 text-background-50 shadow-2xl"
+          >
+            <button
+              type="button"
+              onClick={() => setCompareOpen(true)}
+              className="flex h-8 cursor-pointer items-center gap-2 rounded-lg bg-primary-600 px-3 text-xs font-bold text-white transition-colors hover:bg-primary-700 whitespace-nowrap"
+            >
+              <Scale className="h-3.5 w-3.5" />
+              <span>
+                {isAr ? `قارن (${compareUnits.length}/3)` : `Compare (${compareUnits.length}/3)`}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCompareIds([])}
+              aria-label={isAr ? 'مسح المقارنة' : 'Clear comparison'}
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-background-50/20 text-background-200 hover:bg-background-50/10"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Side-by-Side Comparison Modal */}
+      <UnitComparisonModal
+        open={compareOpen}
+        onClose={() => setCompareOpen(false)}
+        units={compareUnits}
+        lang={lang}
+        t={t}
+        onRemove={(id) => toggleCompare(id)}
+        onRequestQuote={(unitName) => onRequestQuote(unitName)}
+      />
+
+      {/* Enhanced Interactive Unit Details Modal */}
       {activeUnit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground-950/75 p-4 backdrop-blur-sm">
-          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-background-300 bg-background-50 shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-foreground-950/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setActiveUnit(null);
+          }}
+        >
+          <motion.div
+            initial={{opacity: 0, scale: 0.96, y: 12}}
+            animate={{opacity: 1, scale: 1, y: 0}}
+            transition={{duration: 0.18}}
+            className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-background-300 bg-background-50 shadow-2xl"
+          >
             <div className="grid grid-cols-1 md:grid-cols-12">
-              <div className="relative h-64 bg-background-200 md:col-span-5 md:h-auto">
-                <TruckImage
-                  src={activeUnit.image}
-                  alt={isAr ? activeUnit.nameAr : activeUnit.nameEn}
-                  className="h-full w-full object-cover"
-                />
-                <button
-                  type="button"
-                  onClick={() => setActiveUnit(null)}
-                  aria-label="Close"
-                  className="absolute end-3 top-3 flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg bg-foreground-950/80 text-background-50 md:hidden"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+              <div className="flex flex-col bg-foreground-950/95 md:col-span-5">
+                <div className="relative h-64 w-full flex-1 bg-background-200 md:min-h-[300px]">
+                  <TruckImage
+                    src={activeGallery[activePhotoIdx] || activeUnit.image}
+                    alt={`${isAr ? activeUnit.nameAr : activeUnit.nameEn} — ${activePhotoIdx + 1}`}
+                    className="h-full w-full object-cover"
+                  />
+                  {activeGallery.length > 1 && (
+                    <div className="absolute inset-x-3 bottom-3 flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActivePhotoIdx((idx) => (idx - 1 + activeGallery.length) % activeGallery.length)
+                        }
+                        aria-label={isAr ? 'الصورة السابقة' : 'Previous photo'}
+                        className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg bg-foreground-950/80 text-white backdrop-blur-sm hover:bg-primary-600"
+                      >
+                        {isAr ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+                      </button>
+                      <span className="rounded-md bg-foreground-950/80 px-2.5 py-1 text-[11px] font-bold text-white tabular-nums backdrop-blur-sm">
+                        {activePhotoIdx + 1} / {activeGallery.length}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setActivePhotoIdx((idx) => (idx + 1) % activeGallery.length)}
+                        aria-label={isAr ? 'الصورة التالية' : 'Next photo'}
+                        className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg bg-foreground-950/80 text-white backdrop-blur-sm hover:bg-primary-600"
+                      >
+                        {isAr ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveUnit(null)}
+                    aria-label="Close"
+                    className="absolute end-3 top-3 flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg bg-foreground-950/80 text-background-50 md:hidden"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {activeGallery.length > 1 && (
+                  <div className="flex gap-2 overflow-x-auto bg-background-100 p-2.5">
+                    {activeGallery.map((imgSrc, idx) => (
+                      <button
+                        key={`${activeUnit.id}-thumb-${idx}`}
+                        type="button"
+                        onClick={() => setActivePhotoIdx(idx)}
+                        aria-label={isAr ? `عرض الصورة ${idx + 1}` : `View photo ${idx + 1}`}
+                        className={`h-14 w-18 shrink-0 cursor-pointer overflow-hidden rounded-lg border-2 transition-all ${
+                          idx === activePhotoIdx
+                            ? 'border-primary-600 opacity-100'
+                            : 'border-transparent opacity-65 hover:opacity-100'
+                        }`}
+                      >
+                        <img
+                          src={imgSrc}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="p-6 md:col-span-7">
@@ -571,27 +1065,86 @@ export function FleetSection({
                       {isAr ? activeUnit.nameAr : activeUnit.nameEn}
                     </h3>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveUnit(null)}
-                    aria-label="Close"
-                    className="hidden h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-background-300 text-foreground-600 hover:text-foreground-950 md:flex"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {browseList.length > 1 && activeIdx >= 0 && (
+                      <div className="flex items-center gap-1 rounded-lg border border-background-200 bg-background-100 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveUnit(browseList[(activeIdx - 1 + browseList.length) % browseList.length])
+                          }
+                          aria-label={isAr ? 'الوحدة السابقة' : 'Previous unit'}
+                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-foreground-700 hover:bg-background-50 hover:text-foreground-950"
+                        >
+                          {isAr ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
+                        </button>
+                        <span className="px-1 text-[10px] font-bold text-foreground-600 tabular-nums">
+                          {activeIdx + 1}/{browseList.length}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setActiveUnit(browseList[(activeIdx + 1) % browseList.length])}
+                          aria-label={isAr ? 'الوحدة التالية' : 'Next unit'}
+                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-foreground-700 hover:bg-background-50 hover:text-foreground-950"
+                        >
+                          {isAr ? <ChevronLeft className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                        </button>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveUnit(null)}
+                      aria-label="Close"
+                      className="hidden h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-background-300 text-foreground-600 hover:text-foreground-950 md:flex"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
 
-                <p className="mt-3 font-heading text-2xl font-extrabold text-foreground-950 tabular-nums">
-                  {activeUnit.price.toLocaleString('en-US')}{' '}
-                  <span className="text-xs font-semibold text-foreground-500">{t('fleet.egp')}</span>
-                </p>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-heading text-2xl font-extrabold text-foreground-950 tabular-nums">
+                    {activeUnit.price.toLocaleString('en-US')}{' '}
+                    <span className="text-xs font-semibold text-foreground-500">{t('fleet.egp')}</span>
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void copyUnitSpecs(activeUnit)}
+                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-background-300 px-2.5 text-[11px] font-bold text-foreground-700 hover:border-foreground-950"
+                    >
+                      {copiedUnitId === activeUnit.id ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          <span className="text-emerald-700">{isAr ? 'تم النسخ' : 'Copied'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>{isAr ? 'نسخ' : 'Copy'}</span>
+                        </>
+                      )}
+                    </button>
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(
+                        `${isAr ? activeUnit.nameAr : activeUnit.nameEn} — ${activeUnit.price.toLocaleString('en-US')} ${t('fleet.egp')} | ${window.location.href}`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-600/35 bg-emerald-600/10 px-2.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-600 hover:text-white"
+                    >
+                      <Share2 className="h-3.5 w-3.5" />
+                      <span>{isAr ? 'مشاركة' : 'Share'}</span>
+                    </a>
+                  </div>
+                </div>
 
                 <p className="mt-3 text-xs leading-6 text-foreground-600">
                   {isAr ? activeUnit.descAr : activeUnit.descEn}
                 </p>
 
-                <h4 className="mt-5 text-xs font-bold text-foreground-950">{t('detail.specs')}</h4>
-                <div className="mt-2.5 grid grid-cols-2 gap-3 border-y border-background-200 py-3.5 text-xs">
+                <h4 className="mt-4 text-xs font-bold text-foreground-950">{t('detail.specs')}</h4>
+                <div className="mt-2 grid grid-cols-2 gap-3 border-y border-background-200 py-3 text-xs">
                   <div>
                     <span className="text-foreground-500">{t('detail.engine')}</span>
                     <p className="mt-0.5 font-semibold text-foreground-950">{activeUnit.engine}</p>
@@ -622,6 +1175,50 @@ export function FleetSection({
                   </div>
                 </div>
 
+                {/* Quick Embedded Finance Preview */}
+                <div className="mt-4 rounded-xl border border-background-200 bg-background-100/70 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-foreground-700">
+                      {isAr ? 'حساب قسط سريع (تقديري)' : 'Quick Installment Estimate'}
+                    </span>
+                    <span className="font-heading text-sm font-extrabold text-primary-600 tabular-nums">
+                      {quickMonthly.toLocaleString('en-US')} {t('fleet.egp')}/{isAr ? 'شهر' : 'mo'}
+                    </span>
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="text-foreground-500">{isAr ? 'المقدم:' : 'Down:'}</span>
+                    {[25, 35, 50].map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => setQuickDownPct(pct)}
+                        className={`cursor-pointer rounded-md px-2 py-1 font-bold tabular-nums ${
+                          quickDownPct === pct
+                            ? 'bg-foreground-950 text-primary-400'
+                            : 'bg-background-50 text-foreground-700 border border-background-300'
+                        }`}
+                      >
+                        {pct}%
+                      </button>
+                    ))}
+                    <span className="ms-2 text-foreground-500">{isAr ? 'المدة:' : 'Term:'}</span>
+                    {[24, 36, 48].map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setQuickMonths(m)}
+                        className={`cursor-pointer rounded-md px-2 py-1 font-bold tabular-nums ${
+                          quickMonths === m
+                            ? 'bg-foreground-950 text-primary-400'
+                            : 'bg-background-50 text-foreground-700 border border-background-300'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-foreground-700">
                   {(isAr ? activeUnit.featuresAr : activeUnit.featuresEn).map((feat) => (
                     <span key={feat} className="inline-flex items-center gap-1.5">
@@ -631,11 +1228,15 @@ export function FleetSection({
                   ))}
                 </div>
 
-                <div className="mt-6 flex flex-wrap gap-2.5">
+                <div className="mt-5 flex flex-wrap gap-2.5">
                   <a
                     href="#quote"
                     onClick={() => {
-                      onRequestQuote(`${isAr ? activeUnit.nameAr : activeUnit.nameEn} — ${activeUnit.year}`);
+                      const label = `${isAr ? activeUnit.nameAr : activeUnit.nameEn} — ${activeUnit.year}`;
+                      const note = isAr
+                        ? `طلب معاينة/تمويل سريع: مقدم ${quickDownPct}% لمدة ${quickMonths} شهر (قسط تقديري ${quickMonthly.toLocaleString('en-US')} ج.م).`
+                        : `Quick inquiry: ${quickDownPct}% down over ${quickMonths} months (est. ${quickMonthly.toLocaleString('en-US')} EGP/mo).`;
+                      onRequestQuote(label, note);
                       setActiveUnit(null);
                     }}
                     className="flex h-11 flex-1 items-center justify-center rounded-lg bg-primary-600 px-5 text-xs font-bold text-white hover:bg-primary-700"
@@ -654,7 +1255,7 @@ export function FleetSection({
                 </div>
               </div>
             </div>
-          </div>
+          </motion.div>
         </div>
       )}
     </section>
@@ -662,7 +1263,7 @@ export function FleetSection({
 }
 
 /* ----------------------------- Services & Why ----------------------------- */
-export function ServicesAndWhySections({t}: {t: (k: string) => string}) {
+export function ServicesAndWhySections({lang, t}: {lang: Lang; t: (k: string) => string}) {
   return (
     <>
       <section id="services" className="w-full scroll-mt-20 bg-background-50 py-16 md:py-24">
@@ -683,12 +1284,16 @@ export function ServicesAndWhySections({t}: {t: (k: string) => string}) {
               {icon: Truck, num: '02', title: 'services.parts', desc: 'services.partsDesc'},
               {icon: CreditCard, num: '03', title: 'services.finance', desc: 'services.financeDesc'},
               {icon: Award, num: '04', title: 'services.delivery', desc: 'services.deliveryDesc'},
-            ].map((item) => {
+            ].map((item, idx) => {
               const Icon = item.icon;
               return (
-                <div
+                <motion.div
                   key={item.title}
-                  className="flex items-start gap-5 rounded-2xl border border-background-200 bg-background-100/50 p-6 transition-colors hover:border-primary-400/50"
+                  initial={{opacity: 0, y: 14}}
+                  whileInView={{opacity: 1, y: 0}}
+                  viewport={{once: true, amount: 0.2}}
+                  transition={{duration: 0.28, delay: idx * 0.05}}
+                  className="flex items-start gap-5 rounded-2xl border border-background-200 bg-background-100/50 p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary-400/60 hover:shadow-md"
                 >
                   <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-foreground-950 text-primary-400">
                     <Icon className="h-5 w-5" />
@@ -700,7 +1305,7 @@ export function ServicesAndWhySections({t}: {t: (k: string) => string}) {
                     </h3>
                     <p className="mt-1.5 text-xs leading-6 text-foreground-600">{t(item.desc)}</p>
                   </div>
-                </div>
+                </motion.div>
               );
             })}
           </div>
@@ -716,9 +1321,10 @@ export function ServicesAndWhySections({t}: {t: (k: string) => string}) {
                 {t('why.title')}
               </h2>
               <p className="mt-4 text-sm leading-7 text-background-300">{t('why.desc')}</p>
+              <InspectionChecklist lang={lang} />
             </div>
 
-            <div className="divide-y divide-background-50/15 border-y border-background-50/15 lg:col-span-7">
+            <div className="divide-y divide-background-50/15 border-y border-background-50/15 lg:col-span-7 lg:self-start">
               {[
                 {num: '01.', title: 'why.point1', desc: 'why.point1Desc'},
                 {num: '02.', title: 'why.point2', desc: 'why.point2Desc'},
@@ -747,22 +1353,7 @@ export function ServicesAndWhySections({t}: {t: (k: string) => string}) {
           <h2 className="mt-2 font-heading text-3xl font-bold text-foreground-950 md:text-4xl">
             {t('testimonials.title')}
           </h2>
-          <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-3">
-            {[1, 2, 3].map((idx) => (
-              <blockquote
-                key={idx}
-                className="flex flex-col justify-between rounded-2xl border border-background-200 bg-background-100/60 p-6"
-              >
-                <p className="text-sm leading-7 text-foreground-800">
-                  &ldquo;{t(`testimonials.quote${idx}`)}&rdquo;
-                </p>
-                <footer className="mt-5 border-t border-background-200 pt-3">
-                  <p className="text-xs font-bold text-foreground-950">{t(`testimonials.name${idx}`)}</p>
-                  <p className="text-[11px] text-foreground-500">{t(`testimonials.role${idx}`)}</p>
-                </footer>
-              </blockquote>
-            ))}
-          </div>
+          <TestimonialsCarousel lang={lang} t={t} />
         </div>
       </section>
     </>
@@ -775,11 +1366,13 @@ export function QuoteSection({
   t,
   fleet,
   preselectedModel,
+  prefilledMessage = '',
 }: {
   lang: Lang;
   t: (k: string) => string;
   fleet: TruckUnit[];
   preselectedModel: string;
+  prefilledMessage?: string;
 }) {
   const isAr = lang === 'ar';
   const [name, setName] = useState('');
@@ -789,12 +1382,35 @@ export function QuoteSection({
   const [model, setModel] = useState(preselectedModel);
   const [requestType, setRequestType] = useState<'inspection' | 'purchase'>('inspection');
   const [preferredDate, setPreferredDate] = useState('');
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(prefilledMessage);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submittedWaUrl, setSubmittedWaUrl] = useState<string | null>(null);
+  const [phoneCopied, setPhoneCopied] = useState(false);
+
+  useEffect(() => {
+    if (preselectedModel) {
+      setModel(preselectedModel);
+    }
+  }, [preselectedModel]);
+
+  useEffect(() => {
+    if (prefilledMessage) {
+      setMessage(prefilledMessage);
+    }
+  }, [prefilledMessage]);
 
   const activeModel = model || preselectedModel;
+
+  const copyHotline = async () => {
+    try {
+      await navigator.clipboard.writeText('+201090050505');
+      setPhoneCopied(true);
+      window.setTimeout(() => setPhoneCopied(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -890,15 +1506,37 @@ export function QuoteSection({
           <div className="mt-8 space-y-5 rounded-2xl border border-background-200 bg-background-50 p-6 text-sm">
             <div className="flex items-start gap-3">
               <Phone className="mt-0.5 h-4 w-4 text-primary-600 shrink-0" />
-              <div>
+              <div className="flex-1">
                 <p className="text-xs text-foreground-500">{t('quote.phone')}</p>
-                <a
-                  href="tel:+201090050505"
-                  className="font-bold text-foreground-950 hover:text-primary-600 tabular-nums"
-                  dir="ltr"
-                >
-                  +20 10 900 50 505
-                </a>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href="tel:+201090050505"
+                    className="font-bold text-foreground-950 hover:text-primary-600 tabular-nums"
+                    dir="ltr"
+                  >
+                    +20 10 900 50 505
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void copyHotline()}
+                    className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-background-300 px-2 text-[11px] font-semibold text-foreground-700 hover:border-foreground-950"
+                  >
+                    {phoneCopied ? (
+                      <>
+                        <Check className="h-3 w-3 text-emerald-600" />
+                        <span className="text-emerald-700">{isAr ? 'تم النسخ' : 'Copied'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" />
+                        <span>{isAr ? 'نسخ' : 'Copy'}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <div className="mt-1">
+                  <ShowroomOpenStatus lang={lang} variant="light" />
+                </div>
               </div>
             </div>
             <a

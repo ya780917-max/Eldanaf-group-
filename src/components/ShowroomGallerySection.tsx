@@ -9,6 +9,8 @@ import {
   Navigation,
   Truck,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import {HERO_IMAGE} from '../data/fleet';
 import type {Lang} from '../data/i18n';
@@ -161,6 +163,7 @@ function ResilientGalleryImg({
       src={effectiveSrc}
       alt={alt}
       loading={loading}
+      decoding="async"
       referrerPolicy="no-referrer"
       onError={() => {
         if (effectiveSrc !== fallbackSrc) {
@@ -178,6 +181,7 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
   const isAr = lang === 'ar';
   const [showAll, setShowAll] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [zoomed, setZoomed] = useState(false);
 
   const photos = SHOWROOM_PHOTOS;
   const visiblePhotos = showAll ? photos : photos.slice(0, 5);
@@ -189,6 +193,7 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
   const placeAddress = t('quote.address');
 
   const handleNext = useCallback(() => {
+    setZoomed(false);
     setLightboxIndex((prev) => {
       if (prev === null) return null;
       return (prev + 1) % photos.length;
@@ -196,6 +201,7 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
   }, [photos.length]);
 
   const handlePrev = useCallback(() => {
+    setZoomed(false);
     setLightboxIndex((prev) => {
       if (prev === null) return null;
       return (prev - 1 + photos.length) % photos.length;
@@ -356,6 +362,12 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
           className="fixed inset-0 z-50 flex flex-col justify-between bg-foreground-950/95 p-4 text-background-50 backdrop-blur-md md:p-8"
           role="dialog"
           aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setZoomed(false);
+              setLightboxIndex(null);
+            }
+          }}
         >
           {/* Top Bar */}
           <div className="mx-auto flex w-full max-w-[1200px] items-center justify-between gap-4">
@@ -366,7 +378,15 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
               </p>
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setZoomed((z) => !z)}
+                aria-label={zoomed ? (isAr ? 'تصغير' : 'Zoom out') : (isAr ? 'تكبير' : 'Zoom in')}
+                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-background-50/20 bg-background-50/10 text-white transition-colors hover:bg-primary-600"
+              >
+                {zoomed ? <ZoomOut className="h-4 w-4" /> : <ZoomIn className="h-4 w-4" />}
+              </button>
               <a
                 href={activePhoto.googleMapsUri || primaryMapsLink}
                 target="_blank"
@@ -378,7 +398,10 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
               </a>
               <button
                 type="button"
-                onClick={() => setLightboxIndex(null)}
+                onClick={() => {
+                  setZoomed(false);
+                  setLightboxIndex(null);
+                }}
                 aria-label="Close"
                 className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-background-50/20 bg-background-50/10 text-white transition-colors hover:bg-background-50/20"
               >
@@ -388,7 +411,7 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
           </div>
 
           {/* Center Stage Photo + Prev / Next */}
-          <div className="relative mx-auto my-4 flex w-full max-w-[1200px] flex-1 items-center justify-center overflow-hidden">
+          <div className="relative mx-auto my-4 flex w-full max-w-[1200px] flex-1 items-center justify-center overflow-auto">
             <button
               type="button"
               onClick={handlePrev}
@@ -398,14 +421,24 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
               {isAr ? <ChevronRight className="h-5 w-5" /> : <ChevronLeft className="h-5 w-5" />}
             </button>
 
-            <ResilientGalleryImg
-              src={activePhoto.fullUrl}
-              fallbackSrc={
-                CURATED_FALLBACK_PHOTOS[lightboxIndex % CURATED_FALLBACK_PHOTOS.length].fullUrl
-              }
-              alt={`${placeName} — ${lightboxIndex + 1}`}
-              className="max-h-[72vh] w-auto max-w-full rounded-xl border border-background-50/15 object-contain shadow-2xl"
-            />
+            <button
+              type="button"
+              onClick={() => setZoomed((z) => !z)}
+              aria-label={zoomed ? 'Zoom out' : 'Zoom in'}
+              className="cursor-zoom-in focus:outline-none data-[zoomed=true]:cursor-zoom-out"
+              data-zoomed={zoomed}
+            >
+              <ResilientGalleryImg
+                src={activePhoto.fullUrl}
+                fallbackSrc={
+                  CURATED_FALLBACK_PHOTOS[lightboxIndex % CURATED_FALLBACK_PHOTOS.length].fullUrl
+                }
+                alt={`${placeName} — ${lightboxIndex + 1}`}
+                className={`max-h-[72vh] w-auto max-w-full rounded-xl border border-background-50/15 object-contain shadow-2xl transition-transform duration-300 ${
+                  zoomed ? 'scale-150' : 'scale-100'
+                }`}
+              />
+            </button>
 
             <button
               type="button"
