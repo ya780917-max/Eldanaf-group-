@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import {Download, QrCode, X} from 'lucide-react';
 import type {Lang} from '../data/i18n';
 
-export const DEFAULT_QR_URL = 'https://eldanafgroup.ai.studio';
+export const DEFAULT_QR_URL = 'https://eldanaf-group.vercel.app';
 
 export function QrCodePanel({
   lang,

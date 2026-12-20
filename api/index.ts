@@ -705,7 +705,7 @@ export function createApiApp() {
 
   app.get('/api/qr.png', async (req: Request, res: Response) => {
     const raw = typeof req.query.url === 'string' ? req.query.url.trim().slice(0, 500) : '';
-    let target = 'https://eldanafgroup.ai.studio';
+    let target = 'https://eldanaf-group.vercel.app';
     if (raw) {
       try {
         const parsed = new URL(raw);
