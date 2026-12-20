@@ -27,8 +27,7 @@ function initDb(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalAutoDetectLongPolling: true,
-        experimentalLongPollingOptions: {timeoutSeconds: 15},
+        experimentalForceLongPolling: true,
       },
       firebaseConfig.firestoreDatabaseId
     );

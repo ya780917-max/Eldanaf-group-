@@ -3,16 +3,21 @@ import type {User} from 'firebase/auth';
 import {
   AlertTriangle,
   BellRing,
+  Building2,
+  Calendar,
   Camera,
   Check,
   CheckCircle2,
   ClipboardList,
+  Clock,
   Cloud,
   Copy,
   ExternalLink,
   ImagePlus,
   KeyRound,
   LogOut,
+  Mail,
+  MessageCircle,
   Phone,
   Plus,
   QrCode,
@@ -1289,14 +1294,9 @@ export function OwnerDashboard({
                       key={inq.id}
                       className="rounded-xl border border-background-200 bg-background-50 p-4"
                     >
-                      <div className="space-y-1.5">
+                      <div className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-foreground-950">
-                            <span>{inq.name}</span>
-                            {inq.company && (
-                              <span className="text-xs font-medium text-foreground-500">· {inq.company}</span>
-                            )}
-                          </div>
+                          <div className="text-sm font-bold text-foreground-950">{inq.name}</div>
                           <span
                             className={`rounded-md px-2.5 py-0.5 text-[11px] font-bold ${
                               isConfirmed
@@ -1308,35 +1308,150 @@ export function OwnerDashboard({
                           </span>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-3 text-xs text-foreground-600">
-                          <a
-                            href={`tel:${inq.phone.replace(/[^\d+]/g, '')}`}
-                            className="inline-flex items-center gap-1 font-semibold text-primary-700 hover:underline tabular-nums"
-                            dir="ltr"
-                          >
-                            <Phone className="h-3.5 w-3.5" />
-                            {inq.phone}
-                          </a>
-                          <span>·</span>
-                          <span>
-                            {inq.requestType === 'purchase'
-                              ? isAr
-                                ? 'حجز شراء'
-                                : 'Reserve'
-                              : isAr
-                                ? 'معاينة'
-                                : 'Inspection'}
-                          </span>
-                          {inq.model && (
-                            <>
-                              <span>·</span>
-                              <span>{inq.model}</span>
-                            </>
-                          )}
+                        <div className="grid grid-cols-1 gap-2 rounded-lg border border-background-200 bg-background-100/70 p-3 text-xs sm:grid-cols-2">
+                          <div className="flex items-start gap-2">
+                            <Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground-500" />
+                            <div className="min-w-0">
+                              <span className="block text-[10px] font-semibold text-foreground-500">
+                                {isAr ? 'الشركة / المؤسسة' : 'Company'}
+                              </span>
+                              <span className="font-semibold text-foreground-900 break-words">
+                                {inq.company || (isAr ? 'غير محدد' : 'Not specified')}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex items-start gap-2">
+                            <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-600" />
+                            <div className="min-w-0">
+                              <span className="block text-[10px] font-semibold text-foreground-500">
+                                {isAr ? 'رقم الموبايل' : 'Phone'}
+                              </span>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <a
+                                  href={`tel:${inq.phone.replace(/[^\d+]/g, '')}`}
+                                  className="font-bold text-primary-700 hover:underline tabular-nums"
+                                  dir="ltr"
+                                >
+                                  {inq.phone}
+                                </a>
+                                {(() => {
+                                  const digits = inq.phone.replace(/[^\d]/g, '');
+                                  const waDigits =
+                                    digits.startsWith('01') && digits.length === 11
+                                      ? `20${digits.slice(1)}`
+                                      : digits;
+                                  return waDigits ? (
+                                    <a
+                                      href={`https://wa.me/${waDigits}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 rounded bg-emerald-600/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 hover:bg-emerald-600/20"
+                                    >
+                                      <MessageCircle className="h-3 w-3" />
+                                      <span>{isAr ? 'واتساب' : 'WhatsApp'}</span>
+                                    </a>
+                                  ) : null;
+                                })()}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-start gap-2">
+                            <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground-500" />
+                            <div className="min-w-0">
+                              <span className="block text-[10px] font-semibold text-foreground-500">
+                                {isAr ? 'البريد الإلكتروني' : 'Email'}
+                              </span>
+                              {inq.email ? (
+                                <a
+                                  href={`mailto:${inq.email}`}
+                                  className="font-semibold text-foreground-900 hover:underline break-all"
+                                  dir="ltr"
+                                >
+                                  {inq.email}
+                                </a>
+                              ) : (
+                                <span className="text-foreground-500">
+                                  {isAr ? 'غير محدد' : 'Not specified'}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-start gap-2">
+                            <ClipboardList className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground-500" />
+                            <div className="min-w-0">
+                              <span className="block text-[10px] font-semibold text-foreground-500">
+                                {isAr ? 'نوع الطلب' : 'Request Type'}
+                              </span>
+                              <span className="font-semibold text-foreground-900">
+                                {inq.requestType === 'purchase'
+                                  ? isAr
+                                    ? 'حجز شراء'
+                                    : 'Purchase / Reserve'
+                                  : isAr
+                                    ? 'طلب معاينة وعرض سعر'
+                                    : 'Inspection & Quote'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex items-start gap-2 sm:col-span-2">
+                            <Truck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground-500" />
+                            <div className="min-w-0">
+                              <span className="block text-[10px] font-semibold text-foreground-500">
+                                {isAr ? 'الوحدة المطلوبة' : 'Requested Unit'}
+                              </span>
+                              <span className="font-semibold text-foreground-900 break-words">
+                                {inq.model || (isAr ? 'غير محدد' : 'Not specified')}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex items-start gap-2">
+                            <Calendar className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground-500" />
+                            <div className="min-w-0">
+                              <span className="block text-[10px] font-semibold text-foreground-500">
+                                {isAr ? 'التاريخ المفضل' : 'Preferred Date'}
+                              </span>
+                              <span className="font-semibold text-foreground-900 tabular-nums" dir="ltr">
+                                {inq.preferredDate || (isAr ? 'غير محدد' : 'Not specified')}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex items-start gap-2">
+                            <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground-500" />
+                            <div className="min-w-0">
+                              <span className="block text-[10px] font-semibold text-foreground-500">
+                                {isAr ? 'وقت إرسال الطلب' : 'Submitted At'}
+                              </span>
+                              <span className="font-semibold text-foreground-900 tabular-nums">
+                                {(() => {
+                                  const dt = new Date(inq.createdAt);
+                                  if (Number.isNaN(dt.getTime())) return inq.createdAt || '—';
+                                  return dt.toLocaleString(isAr ? 'ar-EG' : 'en-US', {
+                                    year: 'numeric',
+                                    month: 'short',
+                                    day: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  });
+                                })()}
+                              </span>
+                            </div>
+                          </div>
                         </div>
-                        {inq.message && (
-                          <p className="text-xs leading-relaxed text-foreground-600">{inq.message}</p>
-                        )}
+
+                        <div className="rounded-lg border border-background-200 bg-background-50 p-3">
+                          <span className="mb-1 block text-[10px] font-semibold text-foreground-500">
+                            {isAr ? 'التفاصيل / رسالة العميل' : 'Customer Message / Notes'}
+                          </span>
+                          <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground-800">
+                            {inq.message || (isAr ? 'لا توجد ملاحظات إضافية.' : 'No additional notes.')}
+                          </p>
+                        </div>
                       </div>
 
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-background-200 pt-3">
@@ -1445,48 +1560,128 @@ export function OwnerDashboard({
                     key={inq.id}
                     className="rounded-xl border border-background-200 bg-background-50 p-4 opacity-90"
                   >
-                    <div className="space-y-1.5">
+                    <div className="space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-foreground-950">
-                          <span>{inq.name}</span>
-                          {inq.company && (
-                            <span className="text-xs font-medium text-foreground-500">· {inq.company}</span>
-                          )}
-                        </div>
+                        <div className="text-sm font-bold text-foreground-950">{inq.name}</div>
                         <span className="rounded-md bg-accent-600/10 px-2.5 py-0.5 text-[11px] font-bold text-accent-700">
                           {isAr ? 'مرفوض' : 'Rejected'}
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-3 text-xs text-foreground-600">
-                        <a
-                          href={`tel:${inq.phone.replace(/[^\d+]/g, '')}`}
-                          className="inline-flex items-center gap-1 font-semibold text-primary-700 hover:underline tabular-nums"
-                          dir="ltr"
-                        >
-                          <Phone className="h-3.5 w-3.5" />
-                          {inq.phone}
-                        </a>
-                        <span>·</span>
-                        <span>
-                          {inq.requestType === 'purchase'
-                            ? isAr
-                              ? 'حجز شراء'
-                              : 'Reserve'
-                            : isAr
-                              ? 'معاينة'
-                              : 'Inspection'}
-                        </span>
-                        {inq.model && (
-                          <>
-                            <span>·</span>
-                            <span>{inq.model}</span>
-                          </>
-                        )}
+                      <div className="grid grid-cols-1 gap-2 rounded-lg border border-background-200 bg-background-100/70 p-3 text-xs sm:grid-cols-2">
+                        <div className="flex items-start gap-2">
+                          <Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground-500" />
+                          <div className="min-w-0">
+                            <span className="block text-[10px] font-semibold text-foreground-500">
+                              {isAr ? 'الشركة / المؤسسة' : 'Company'}
+                            </span>
+                            <span className="font-semibold text-foreground-900 break-words">
+                              {inq.company || (isAr ? 'غير محدد' : 'Not specified')}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-start gap-2">
+                          <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-600" />
+                          <div className="min-w-0">
+                            <span className="block text-[10px] font-semibold text-foreground-500">
+                              {isAr ? 'رقم الموبايل' : 'Phone'}
+                            </span>
+                            <a
+                              href={`tel:${inq.phone.replace(/[^\d+]/g, '')}`}
+                              className="font-bold text-primary-700 hover:underline tabular-nums"
+                              dir="ltr"
+                            >
+                              {inq.phone}
+                            </a>
+                          </div>
+                        </div>
+
+                        <div className="flex items-start gap-2">
+                          <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground-500" />
+                          <div className="min-w-0">
+                            <span className="block text-[10px] font-semibold text-foreground-500">
+                              {isAr ? 'البريد الإلكتروني' : 'Email'}
+                            </span>
+                            <span className="font-semibold text-foreground-900 break-all" dir="ltr">
+                              {inq.email || (isAr ? 'غير محدد' : 'Not specified')}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-start gap-2">
+                          <ClipboardList className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground-500" />
+                          <div className="min-w-0">
+                            <span className="block text-[10px] font-semibold text-foreground-500">
+                              {isAr ? 'نوع الطلب' : 'Request Type'}
+                            </span>
+                            <span className="font-semibold text-foreground-900">
+                              {inq.requestType === 'purchase'
+                                ? isAr
+                                  ? 'حجز شراء'
+                                  : 'Purchase / Reserve'
+                                : isAr
+                                  ? 'طلب معاينة وعرض سعر'
+                                  : 'Inspection & Quote'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-start gap-2 sm:col-span-2">
+                          <Truck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground-500" />
+                          <div className="min-w-0">
+                            <span className="block text-[10px] font-semibold text-foreground-500">
+                              {isAr ? 'الوحدة المطلوبة' : 'Requested Unit'}
+                            </span>
+                            <span className="font-semibold text-foreground-900 break-words">
+                              {inq.model || (isAr ? 'غير محدد' : 'Not specified')}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-start gap-2">
+                          <Calendar className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground-500" />
+                          <div className="min-w-0">
+                            <span className="block text-[10px] font-semibold text-foreground-500">
+                              {isAr ? 'التاريخ المفضل' : 'Preferred Date'}
+                            </span>
+                            <span className="font-semibold text-foreground-900 tabular-nums" dir="ltr">
+                              {inq.preferredDate || (isAr ? 'غير محدد' : 'Not specified')}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-start gap-2">
+                          <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground-500" />
+                          <div className="min-w-0">
+                            <span className="block text-[10px] font-semibold text-foreground-500">
+                              {isAr ? 'وقت إرسال الطلب' : 'Submitted At'}
+                            </span>
+                            <span className="font-semibold text-foreground-900 tabular-nums">
+                              {(() => {
+                                const dt = new Date(inq.createdAt);
+                                if (Number.isNaN(dt.getTime())) return inq.createdAt || '—';
+                                return dt.toLocaleString(isAr ? 'ar-EG' : 'en-US', {
+                                  year: 'numeric',
+                                  month: 'short',
+                                  day: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                });
+                              })()}
+                            </span>
+                          </div>
+                        </div>
                       </div>
-                      {inq.message && (
-                        <p className="text-xs leading-relaxed text-foreground-600">{inq.message}</p>
-                      )}
+
+                      <div className="rounded-lg border border-background-200 bg-background-50 p-3">
+                        <span className="mb-1 block text-[10px] font-semibold text-foreground-500">
+                          {isAr ? 'التفاصيل / رسالة العميل' : 'Customer Message / Notes'}
+                        </span>
+                        <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground-800">
+                          {inq.message || (isAr ? 'لا توجد ملاحظات إضافية.' : 'No additional notes.')}
+                        </p>
+                      </div>
                     </div>
 
                     <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-background-200 pt-3">

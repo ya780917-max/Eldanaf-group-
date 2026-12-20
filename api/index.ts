@@ -201,6 +201,7 @@ async function dispatchOwnerNotifications(
   }
 ): Promise<{
   ntfy?: 'sent' | 'failed';
+  ntfyStatus?: number;
   ntfyError?: string;
   telegram?: 'sent' | 'failed';
 }> {
@@ -221,6 +222,7 @@ async function dispatchOwnerNotifications(
   const textLines = [
     `العميل: ${entry.name}${entry.company ? ` (${entry.company})` : ''}`,
     `الهاتف: ${entry.phone}`,
+    ...(entry.email ? [`البريد الإلكتروني: ${entry.email}`] : []),
     `الوحدة: ${entry.model}`,
     `النوع: ${typeLabel}`,
     `التاريخ المفضل: ${entry.preferredDate}`,
@@ -228,11 +230,17 @@ async function dispatchOwnerNotifications(
   ];
   const bodyText = textLines.join('\n');
 
-  const results: {ntfy?: 'sent' | 'failed'; ntfyError?: string; telegram?: 'sent' | 'failed'} = {};
+  const results: {
+    ntfy?: 'sent' | 'failed';
+    ntfyStatus?: number;
+    ntfyError?: string;
+    telegram?: 'sent' | 'failed';
+  } = {};
   const tasks: Promise<void>[] = [];
 
   if (settings.ntfyTopic) {
     const topic = settings.ntfyTopic;
+    const title = `طلب جديد — ${entry.name}`;
     tasks.push(
       (async () => {
         try {
@@ -242,7 +250,7 @@ async function dispatchOwnerNotifications(
             signal: AbortSignal.timeout(8000),
             body: JSON.stringify({
               topic,
-              title: `طلب جديد — ${entry.name}`,
+              title,
               message: bodyText,
               priority: 4,
               tags: ['bell', 'truck'],
@@ -263,6 +271,7 @@ async function dispatchOwnerNotifications(
             results.ntfy = 'sent';
           } else {
             results.ntfy = 'failed';
+            results.ntfyStatus = res.status;
             results.ntfyError = `ntfy HTTP ${res.status}`;
           }
         } catch (err) {
@@ -279,17 +288,23 @@ async function dispatchOwnerNotifications(
     tasks.push(
       (async () => {
         try {
+          const escapeHtml = (value: string) =>
+            value
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;');
           const tgText = [
-            `🚚 *طلب عرض سعر جديد — الدنف جروب*`,
+            `🚚 <b>طلب عرض سعر جديد — الدنف جروب</b>`,
             ``,
-            `*العميل:* ${entry.name}`,
-            `*الشركة:* ${entry.company}`,
-            `*الموبايل:* ${entry.phone}`,
-            `*الوحدة:* ${entry.model}`,
-            `*النوع:* ${typeLabel}`,
-            `*الموعد المفضل:* ${entry.preferredDate}`,
-            `*التفاصيل:* ${entry.message}`,
-            ...(waUrl ? [``, `💬 [محادثة واتساب مباشرة](${waUrl})`] : []),
+            `<b>العميل:</b> ${escapeHtml(entry.name)}`,
+            `<b>الشركة:</b> ${escapeHtml(entry.company)}`,
+            `<b>الموبايل:</b> ${escapeHtml(entry.phone)}`,
+            ...(entry.email ? [`<b>البريد الإلكتروني:</b> ${escapeHtml(entry.email)}`] : []),
+            `<b>الوحدة:</b> ${escapeHtml(entry.model)}`,
+            `<b>النوع:</b> ${escapeHtml(typeLabel)}`,
+            `<b>الموعد المفضل:</b> ${escapeHtml(entry.preferredDate)}`,
+            `<b>التفاصيل:</b> ${escapeHtml(entry.message)}`,
+            ...(waUrl ? [``, `💬 <a href="${waUrl}">محادثة واتساب مباشرة</a>`] : []),
           ].join('\n');
 
           const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
@@ -299,7 +314,7 @@ async function dispatchOwnerNotifications(
             body: JSON.stringify({
               chat_id: chatId,
               text: tgText,
-              parse_mode: 'Markdown',
+              parse_mode: 'HTML',
               disable_web_page_preview: true,
             }),
           });
@@ -607,6 +622,33 @@ const checkAuthRateLimit = createRateLimiter(12, 10 * 60 * 1000);
 const checkInquiryRateLimit = createRateLimiter(8, 15 * 60 * 1000);
 const checkMapsRateLimit = createRateLimiter(45, 60 * 1000);
 
+const CSP_HEADER_VALUE = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' https://apis.google.com https://accounts.google.com https://www.gstatic.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https:",
+  "connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://firebase.googleapis.com https://places.googleapis.com https://*.firebaseio.com https://*.googleapis.com",
+  "frame-src 'self' https://data-simplicity-kvg3r.firebaseapp.com https://accounts.google.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ');
+
+function logSecurityEvent(event: string, req: Request, detail?: string): void {
+  const ip = req.ip || 'unknown';
+  console.warn(
+    JSON.stringify({
+      ts: new Date().toISOString(),
+      securityEvent: event,
+      method: req.method,
+      path: req.path,
+      ip,
+      ...(detail ? {detail} : {}),
+    })
+  );
+}
+
 export function createApiApp() {
   const app = express();
   app.disable('x-powered-by');
@@ -635,6 +677,7 @@ export function createApiApp() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('Content-Security-Policy', CSP_HEADER_VALUE);
     next();
   });
 
@@ -726,8 +769,8 @@ export function createApiApp() {
       res.status(400).json({error: 'يرجى إدخال رقم موبايل صحيح (8 إلى 15 رقماً).'});
       return;
     }
-    if (password.length < 6 || password.length > 128) {
-      res.status(400).json({error: 'كلمة المرور يجب أن تكون 6 أحرف على الأقل.'});
+    if (password.length < 8 || password.length > 128) {
+      res.status(400).json({error: 'كلمة المرور يجب أن تكون 8 أحرف على الأقل.'});
       return;
     }
 
@@ -743,6 +786,7 @@ export function createApiApp() {
     };
 
     writeJsonAtomic(OWNER_AUTH_FILE, record);
+    logSecurityEvent('owner_account_claimed', req);
 
     const token = issueOwnerToken(rawPhone);
 
@@ -756,6 +800,7 @@ export function createApiApp() {
   app.post('/api/auth/login', async (req: Request, res: Response) => {
     const clientIp = req.ip || 'unknown';
     if (!checkAuthRateLimit(clientIp)) {
+      logSecurityEvent('auth_rate_limited', req);
       res.setHeader('Retry-After', '600');
       res.status(429).json({error: 'تم تجاوز عدد محاولات الدخول. حاول بعد عدة دقائق.'});
       return;
@@ -781,6 +826,7 @@ export function createApiApp() {
       const phoneOk = safeEqualText(normalized, envCreds.phone);
       const passOk = safeEqualText(password, envCreds.password);
       if (!phoneOk || !passOk) {
+        logSecurityEvent('auth_login_failed', req, 'env');
         res.status(401).json({error: 'رقم الموبايل أو كلمة المرور غير صحيحة.'});
         return;
       }
@@ -799,6 +845,7 @@ export function createApiApp() {
       const phoneOk = safeEqualText(normalized, claimed.phoneNormalized);
       const passOk = verifyPasswordScrypt(password, claimed.salt, claimed.passwordHash);
       if (!phoneOk || !passOk) {
+        logSecurityEvent('auth_login_failed', req, 'claimed');
         res.status(401).json({error: 'رقم الموبايل أو كلمة المرور غير صحيحة.'});
         return;
       }
@@ -860,8 +907,8 @@ export function createApiApp() {
       res.status(400).json({error: 'يرجى إدخال رقم موبايل صحيح.'});
       return;
     }
-    if (newPassword && (newPassword.length < 6 || newPassword.length > 128)) {
-      res.status(400).json({error: 'كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل.'});
+    if (newPassword && (newPassword.length < 8 || newPassword.length > 128)) {
+      res.status(400).json({error: 'كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل.'});
       return;
     }
 
@@ -879,6 +926,7 @@ export function createApiApp() {
     };
 
     writeJsonAtomic(OWNER_AUTH_FILE, updated);
+    logSecurityEvent('owner_credentials_updated', req);
     const token = issueOwnerToken(newPhone);
 
     res.json({ok: true, ownerPhone: newPhone, token});
@@ -936,7 +984,15 @@ export function createApiApp() {
       // Serverless /tmp write failure must never block push notifications
     }
     const notifyResults = await dispatchOwnerNotifications(entry);
-    res.status(201).json({ok: true, id: entry.id, notifications: notifyResults});
+    res.status(201).json({
+      ok: true,
+      id: entry.id,
+      notifications: {
+        ntfy: notifyResults.ntfy,
+        ntfyStatus: notifyResults.ntfyStatus,
+        telegram: notifyResults.telegram,
+      },
+    });
   });
 
   // Protected: owner mobile push notification settings & testing
@@ -1047,15 +1103,19 @@ export function createApiApp() {
 
     // Persist on the running server if tested directly while not using env vars
     if (effective.source !== 'env' && (overrideNtfy || overrideTg)) {
-      writeJsonAtomic(NOTIFICATIONS_FILE, {
-        ...(overrideNtfy ? {ntfyTopic: overrideNtfy} : effective.ntfyTopic ? {ntfyTopic: effective.ntfyTopic} : {}),
-        ...(overrideTg
-          ? {telegramBotToken: overrideTg.token, telegramChatId: overrideTg.chatId}
-          : effective.telegramBotToken && effective.telegramChatId
-            ? {telegramBotToken: effective.telegramBotToken, telegramChatId: effective.telegramChatId}
-            : {}),
-        updatedAt: new Date().toISOString(),
-      });
+      try {
+        writeJsonAtomic(NOTIFICATIONS_FILE, {
+          ...(overrideNtfy ? {ntfyTopic: overrideNtfy} : effective.ntfyTopic ? {ntfyTopic: effective.ntfyTopic} : {}),
+          ...(overrideTg
+            ? {telegramBotToken: overrideTg.token, telegramChatId: overrideTg.chatId}
+            : effective.telegramBotToken && effective.telegramChatId
+              ? {telegramBotToken: effective.telegramBotToken, telegramChatId: effective.telegramChatId}
+              : {}),
+          updatedAt: new Date().toISOString(),
+        });
+      } catch {
+        // Ignore read-only / ephemeral disk issues
+      }
     }
 
     const sampleEntry: StoredInquiry = {
@@ -1080,17 +1140,29 @@ export function createApiApp() {
     const anySent = results.ntfy === 'sent' || results.telegram === 'sent';
     if (!anySent) {
       res.status(502).json({
-        error: results.ntfyError
-          ? `تعذر الإرسال إلى ntfy (${results.ntfyError}). تأكد من صحة الكود واتصال الإنترنت.`
-          : 'تعذر إرسال الإشعار التجريبي. تأكد من صحة الكود واتصال الخادم بالإنترنت.',
-        results,
+        error:
+          results.ntfyStatus === 429
+            ? 'خدمة ntfy.sh وصلت للحد اليومي على عنوان الخادم المشترك (HTTP 429 — 250 رسالة/يوم لكل IP)، وتمنع الإرسال من المتصفح مباشرة. الكود نفسه سليم — انتظر إعادة الضبط أو اربط بوت تليجرام بالأسفل (مجاني وبدون حدود).'
+            : results.ntfyError
+              ? `تعذر الإرسال إلى ntfy (${results.ntfyError}). تأكد من صحة الكود واتصال الإنترنت.`
+              : 'تعذر إرسال الإشعار التجريبي. تأكد من صحة الكود واتصال الخادم بالإنترنت.',
+        results: {
+          ntfy: results.ntfy,
+          ntfyStatus: results.ntfyStatus,
+          ntfyError: results.ntfyError,
+          telegram: results.telegram,
+        },
       });
       return;
     }
 
     res.json({
       ok: true,
-      results,
+      results: {
+        ntfy: results.ntfy,
+        ntfyStatus: results.ntfyStatus,
+        telegram: results.telegram,
+      },
       ntfyTopicCleaned: overrideNtfy ?? effective.ntfyTopic ?? null,
     });
   });

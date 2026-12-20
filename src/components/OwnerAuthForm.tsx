@@ -185,7 +185,7 @@ export function OwnerAuthForm({
               type={showPassword ? 'text' : 'password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={isFirstRun ? (isAr ? '6 أحرف على الأقل' : 'Min 6 characters') : '••••••••'}
+              placeholder={isFirstRun ? (isAr ? '8 أحرف على الأقل' : 'Min 8 characters') : '••••••••'}
               autoComplete={isFirstRun ? 'new-password' : 'current-password'}
               className="h-11 w-full rounded-lg border border-background-300 bg-background-50 pe-10 ps-9 text-sm text-foreground-950 placeholder:text-foreground-400 focus:border-primary-600 focus:outline-none"
             />

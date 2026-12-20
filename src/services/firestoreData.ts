@@ -202,7 +202,11 @@ function isTransientOfflineError(error: unknown): boolean {
     msg.includes('offline') ||
     msg.includes('unavailable') ||
     msg.includes('network') ||
-    msg.includes('failed to fetch')
+    msg.includes('failed to fetch') ||
+    msg.includes('timeout') ||
+    msg.includes('deadline') ||
+    msg.includes('could not reach') ||
+    msg.includes('respond within')
   );
 }
 

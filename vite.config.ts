@@ -25,9 +25,17 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+          // Never ship private chat attachment screenshots into production static output
+          const leakedUploads = path.resolve(distDir, 'assets', 'aistudio');
+          if (fs.existsSync(leakedUploads)) {
+            fs.rmSync(leakedUploads, {recursive: true, force: true});
+          }
         },
       },
     ],
+    build: {
+      sourcemap: false,
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

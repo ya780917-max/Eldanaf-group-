@@ -5,7 +5,7 @@ import {createApiApp} from './api/index.ts';
 
 const ROOT_DIR = process.cwd();
 
-const BLOCKED_WORKSPACE_PREFIXES = ['/.data', '/.env', '/.git', '/.aistudio'];
+const BLOCKED_WORKSPACE_PREFIXES = ['/.data', '/.env', '/.git', '/.aistudio', '/assets/aistudio'];
 const BLOCKED_WORKSPACE_EXACT = new Set([
   '/server.ts',
   '/api/index.ts',

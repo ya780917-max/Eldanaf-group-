@@ -1,97 +1,81 @@
 # Security Summary
 
-**Reviewed Files**: 15 (`server.ts`, `firestore.rules`, `src/App.tsx`, `src/main.tsx`, `src/firebase.ts`, `src/services/firestoreData.ts`, `src/components/OwnerAuthForm.tsx`, `src/components/OwnerDashboard.tsx`, `src/components/StorefrontSections.tsx`, `src/components/ShowroomGallerySection.tsx`, `src/components/QrCodeModal.tsx`, `src/components/Header.tsx`, `src/components/ErrorBoundary.tsx`, `.env.example`, `package.json`)  
-**Issues Resolved**: 11  
+**Reviewed Files**: 17 (`server.ts`, `api/index.ts`, `firestore.rules`, `vite.config.ts`, `vercel.json`, `src/App.tsx`, `src/main.tsx`, `src/firebase.ts`, `src/services/firestoreData.ts`, `src/components/OwnerAuthForm.tsx`, `src/components/OwnerDashboard.tsx`, `src/components/StorefrontSections.tsx`, `src/components/ShowroomGallerySection.tsx`, `src/components/QrCodeModal.tsx`, `src/components/Header.tsx`, `src/components/ErrorBoundary.tsx`, `.env.example`, `package.json`)  
+**Issues Resolved**: 15 (11 prior + 4 newly resolved in 27-point review)  
 **Dependency Audit**: `bun audit` checked 453 packages and found 0 vulnerabilities.
 
-### Issues Resolved
+### Issues Resolved (Latest 27-Point Review)
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
 |---|---|---|---|---|---|---|
-| Workspace & Source Path Exposure | `server.ts` | 1219 | Vite development middleware served root workspace files (`server.ts`, `package.json`, `firestore.rules`, and `.data/*.json` files if created) directly over HTTP `200`. | High | Fixed | Added an early blocklist middleware before Vite and static serving that returns HTTP `404` for `/.data`, `/.env*`, `/.git`, `/.aistudio`, `server.ts`, `firestore.rules`, `package.json`, `bun.lock`, and internal docs. |
-| Session Revocation on Sign-Out & Password Change | `server.ts`, `src/App.tsx` | 237, 504, 161 | Signing out only cleared the Bearer token from browser state, and changing credentials left older 12-hour tokens valid until expiry. | Medium | Fixed | Added server-side token revocation (`POST /api/auth/logout` with bounded `jti` store) and persisted `tokenVersion` incremented on credential changes so old tokens are rejected immediately. |
-| Missing Production HTTPS Redirect & HSTS | `server.ts` | 334 | Responses did not enforce HTTPS redirection in production or emit `Strict-Transport-Security` over TLS proxy connections. | Medium | Fixed | Added production `http -> https` `301` redirect for non-local hosts and `Strict-Transport-Security: max-age=31536000; includeSubDomains` header when TLS is active. |
-| Rate-Limit IP Spoofing & Oversized Non-Upload Payloads | `server.ts` | 331, 355 | `trust proxy` accepted arbitrary `X-Forwarded-For` hops (allowing rate-limit bypass) and applied a 4 MB JSON limit globally to all endpoints. | Medium | Fixed | Restricted `trust proxy` to `1` trusted edge hop, added `Retry-After` headers on `429` responses, and narrowed the `4mb` JSON limit to `/api/upload-image` while capping all other API routes at `100kb`. |
-| Unprotected Flood / Quota Drain Risk | `server.ts` | 575, 1020 | Public endpoints (`POST /api/inquiries`, `GET /api/showroom-gallery`, `GET /api/showroom-photo`) lacked per-IP rate limiting. | High | Fixed | Added bounded-memory per-IP rate limiters (`checkInquiryRateLimit` and `checkMapsRateLimit`) returning HTTP `429`. |
-| Credential-Update Brute-Force & Dead OTP Endpoints | `server.ts`, `.env.example` | 510, 1 | `POST /api/auth/change-credentials` had no rate limit on `currentPassword` verification, and legacy unused OTP endpoints/env docs remained. | Medium | Fixed | Removed unused OTP handlers/env keys and enforced `checkAuthRateLimit` plus strict input length caps before hashing. |
-| Missing Security Response Headers | `server.ts` | 350 | Express left `X-Powered-By` enabled and lacked `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, and a safe error handler. | Medium | Fixed | Disabled `x-powered-by`, added protective HTTP headers, and added a global error handler that omits internal stack traces. |
-| Unbounded Numeric & ID Inputs on Fleet/Inquiry Routes | `server.ts` | 665, 815 | `PATCH /api/fleet-overrides/:id`, `POST /api/fleet-overrides/clear`, and `PATCH`/`DELETE /api/inquiries/:id` lacked strict ID patterns or finite numeric bounds. | Medium | Fixed | Enforced allowlist ID regexes, control-character sanitization, array caps, and `Number.isFinite` range validation. |
-| Internal Auth Configuration Leak to Anonymous Callers | `server.ts` | 396 | `GET /api/auth/status` exposed credential storage `source` to unauthenticated callers. | Low | Fixed | Restricted `source` reporting in `/api/auth/status` so unauthenticated callers always receive `'none'`. |
-| Private Network URL Acceptance on Stored Image / QR URLs | `server.ts` | 80, 360 | External `https://` image URLs and QR URL inputs did not filter private/loopback hostnames. | Low | Fixed | Added `isPrivateOrLoopbackHost` filter blocking loopback, link-local, and private network hostnames. |
-| Oversized Password CPU Exhaustion & Placeholder Exposure | `server.ts`, `src/components/OwnerAuthForm.tsx` | 465, 162 | Multi-megabyte password strings could reach `scryptSync`, and the phone input placeholder previously showed a sample number close to the owner's format. | Medium | Fixed | Enforced upfront length caps (`phone <= 32`, `password <= 128`) before password hashing and set phone placeholders to `010XXXXXXXX`. |
+| Exposed Uploaded Screenshots in Production | `server.ts`, `vite.config.ts` | 8, 28 | Unreferenced user chat attachments under `public/assets/aistudio/` (including screenshots containing a Telegram bot token and `ntfy` channel) were copied into `dist/` and reachable over HTTP. | High | Fixed | Blocked `/assets/aistudio` with HTTP `404` in `server.ts` and deleted `dist/assets/aistudio` in `vite.config.ts` during production builds so they never deploy to AI Studio or Vercel. |
+| Missing Content-Security-Policy & Static Headers | `api/index.ts`, `vercel.json` | 625, 4 | Responses lacked a `Content-Security-Policy` header, and Vercel static SPA responses did not emit baseline security headers. | Medium | Fixed | Added a strict, app-compatible `Content-Security-Policy` alongside `HSTS`, `nosniff`, `Referrer-Policy`, and `Permissions-Policy` in both `api/index.ts` and `vercel.json`. |
+| Missing Security Event Logging | `api/index.ts` | 638, 758, 770, 794, 811, 889 | Failed sign-ins, rate-limit blocks, and owner credential updates were not logged for monitoring. | Medium | Fixed | Added privacy-safe JSON `logSecurityEvent()` logging (timestamp, event, method, path, IP — never passwords or tokens) on auth failures, rate limits, claims, and credential updates. |
+| Weak Minimum Password Length on New Claims | `api/index.ts`, `src/components/OwnerAuthForm.tsx` | 742, 871, 188 | New owner account claims and password updates allowed 6-character passwords. | Low | Fixed | Raised minimum password length to 8 characters for new claims and password changes without locking out existing logins; disabled production source maps (`build.sourcemap: false`). |
+| Telegram Bot Token Shown in Chat Screenshots | External (`@BotFather`) | — | An earlier Telegram bot token was visible inside uploaded screenshots. | High | Needs Follow-Up | Revoke the old token via `/revoke` (`Revoke current token`) in `@BotFather`, generate a fresh one, and save it only inside Secrets / Vercel Environment Variables. |
+| Unused Dependencies Noted | `package.json` | 16, 18, 27 | `nodemailer`, `@types/nodemailer`, and `@google/genai` are not imported in app source (`bun audit` reports 0 vulnerabilities). | Low | Needs Follow-Up | Optionally remove unused packages during routine cleanup to keep the dependency footprint minimal. |
 
-### Safeguards Verified
+### Prior Safeguards Resolved & Verified
 | Area | File | How It's Protected |
 |---|---|---|
-| API Keys & Secrets | `server.ts`, `.env.example` | Google Maps API key (`VITE_GOOGLE_MAPS_API_KEY`) and owner credentials (`ADMIN_PHONE` / `ADMIN_PASSWORD`) are read strictly on the server via `process.env` and never bundled into client JavaScript. |
-| Password Hashing | `server.ts` | Owner-claimed passwords are hashed with `crypto.scryptSync` + 16-byte random salt (`crypto.randomBytes`) and compared with `crypto.timingSafeEqual`. |
-| Session Tokens & Memory Storage | `server.ts`, `src/App.tsx` | Owner Bearer tokens are HMAC-SHA256 signed with 12-hour expiry, versioned against credential changes, revocable via `/api/auth/logout`, and held strictly in React state memory (never `localStorage` or `sessionStorage`). |
-| Workspace File Isolation | `server.ts` | `.data/`, `.env*`, `server.ts`, `firestore.rules`, and `package.json` return HTTP `404` before reaching Vite or static serving. |
-| Image Upload & File Confinement | `server.ts` | Uploaded vehicle photos verify MIME prefix and raw binary magic bytes (`JPEG`, `PNG`, `WEBP` up to 3MB), and `GET /uploads/:filename` enforces hex filename regex plus `path.resolve` trailing separator confinement. |
-| Google Places Photo Proxy | `server.ts` | `GET /api/showroom-photo` validates `places/.../photos/...` resource format and enforces `429` quota cooldown protection. |
-| Safe Rendering | `src/components/*.tsx` | Zero instances of `dangerouslySetInnerHTML`, `innerHTML`, `eval`, or `document.write`; all dynamic URLs restrict protocols cleanly. |
-| Firestore Access Control | `firestore.rules` | Default-deny fallback; customer PII (`inquiries`) can only be read, updated, or deleted by verified owner email (`ya780917@gmail.com`) while public submissions enforce strict allowlisted fields and `request.time`. |
+| API Keys & Secrets | `api/index.ts`, `.env.example` | Server secrets (`ADMIN_PHONE`, `ADMIN_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SESSION_SECRET`) stay strictly server-side in `process.env`. |
+| Database Access Control | `firestore.rules` | Default-deny fallback; customer PII (`inquiries`) is readable/editable/deletable only by verified owner email (`ya780917@gmail.com`). Public writes enforce strict field allowlists, length limits, and `request.time`. |
+| HTTPS & HSTS | `api/index.ts`, `vercel.json` | Production `http -> https` `301` redirect for non-local hosts plus `Strict-Transport-Security: max-age=31536000; includeSubDomains`. |
+| Password Hashing | `api/index.ts` | Owner passwords are hashed with `crypto.scryptSync` + 16-byte random salt (`crypto.randomBytes`) and compared with `crypto.timingSafeEqual`. |
+| Server-Side Validation & Pricing | `api/index.ts`, `firestore.rules` | All forms, IDs, categories, image URLs, and prices (`> 0` and `<= 1,000,000,000`) are validated on both the backend and Firestore rules. |
+| Safe Rendering (XSS) | `src/components/*.tsx`, `api/index.ts` | Zero `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `document.write`, or `eval`. Telegram HTML alerts escape `&`, `<`, and `>`. |
+| Parameterized / Safe Queries | `src/services/firestoreData.ts` | No SQL concatenation; all database access uses typed Firestore SDK queries bounded with `limit(...)`. |
+| Rate Limiting | `api/index.ts` | Bounded per-IP rate limiters protect auth (`12/10m`), inquiries (`8/15m`), notification tests (`6/5m`), and Maps proxy (`45/1m`) with `Retry-After` headers. |
+| CORS & CSRF | `api/index.ts`, `src/App.tsx` | Zero wildcard `Access-Control-Allow-Origin: *` headers on protected endpoints. Owner Bearer tokens live strictly in React memory (not cookies, `localStorage`, or `sessionStorage`). |
+| File Upload Restrictions | `api/index.ts` | Vehicle uploads verify MIME prefix, binary magic bytes (`JPEG`, `PNG`, `WEBP` up to 3 MB), hex filename regex, and `path.resolve` directory confinement. |
+| Error Handling & Debug Mode | `api/index.ts`, `vite.config.ts` | Generic error responses hide stack traces in production, `x-powered-by` is disabled, and `build.sourcemap` is `false`. |
+| Workspace Isolation | `server.ts` | Blocks `/.data`, `/.env`, `/.git`, `/.aistudio`, `/assets/aistudio`, `server.ts`, `api/index.ts`, `firestore.rules`, `package.json`, and internal docs with HTTP `404`. |
+| Admin Lockout & Session Revocation | `api/index.ts`, `src/App.tsx` | Every owner route enforces `requireOwner` with HMAC-SHA256 tokens, 12-hour expiry, `jti` revocation on logout, and `tokenVersion` invalidation on password change. |
+| Password Reset Links | N/A | The app does not generate password-reset URLs; owner recovery uses verified Google Sign-In or environment secrets. |
 
 ## PoC Verification
 
-### 1. Workspace & Private Data File Blocking
+### 1. Uploaded Screenshot Directory Blocking (`/assets/aistudio/*`)
 #### Summary
 | Field | Value |
 |---|---|
-| Issue Type | Direct Workspace File Access Over HTTP |
+| Issue Type | Exposed Private Attachment Files in Public Static Assets |
 | Impact | High |
-| Affected File | `server.ts:1219-1257` |
-| Test Scenario | `GET /.env`, `GET /server.ts`, `GET /.data/owner-auth.json`, `GET /.data/inquiries.json`, `GET /package.json` |
+| Affected File | `server.ts:8`, `vite.config.ts:28` |
+| Test Scenario | `GET /assets/aistudio/Screenshot_20261220_002220_Telegram_acab9cc4.jpg` |
 
 #### How It Was Fixed
-Added an early path-normalization guard before `vite.middlewares` and `express.static` that rejects private prefixes (`/.data`, `/.env`, `/.git`, `/.aistudio`) and server/config files with HTTP `404`.
+Added `'/assets/aistudio'` to `BLOCKED_WORKSPACE_PREFIXES` in `server.ts` and deleted `dist/assets/aistudio` during Vite's `closeBundle` step so production deployments on both AI Studio and Vercel never include or serve uploaded chat screenshots.
 
 #### Step-by-Step Trace
 | Step | What Happens in the Code | Outcome |
 |---|---|---|
-| 1 | `GET /.data/inquiries.json` or `GET /server.ts` arrives at Express | Enters pre-static workspace guard (`server.ts:1240`) |
-| 2 | `path.posix.normalize` lowercases and checks against `BLOCKED_WORKSPACE_PREFIXES` and `BLOCKED_WORKSPACE_EXACT` | Matches blocked prefix/exact entry |
-| 3 | Handler immediately calls `res.status(404).end()` without passing to Vite or `express.static` | **Handled Safely** (Verified `404` live via HTTP test) |
+| 1 | Request arrives at `/assets/aistudio/<file>.jpg` | Enters pre-static middleware in `server.ts:32` |
+| 2 | `normalizedPath.startsWith('/assets/aistudio/')` matches `BLOCKED_WORKSPACE_PREFIXES` | Rejected before Vite or static files |
+| 3 | Production build removes `dist/assets/aistudio` in `vite.config.ts:29` | **Handled Safely (HTTP 404)** |
 
 #### Conclusion
-**Fix Verified** - Visitors cannot retrieve `.env`, `.data/*`, `server.ts`, `firestore.rules`, or `package.json` over HTTP.
+**Fix Verified** — Private screenshots in `public/assets/aistudio/` are blocked with HTTP `404` in dev/standalone and stripped completely from production `dist/` builds.
 
 ---
 
-### 2. Server-Side Session Revocation & Proxy-Aware Rate Limiting
+### 2. Security Headers & Suspicious Activity Logging
 #### Summary
 | Field | Value |
 |---|---|
-| Issue Type | Unrevoked Bearer Tokens & Spoofable `X-Forwarded-For` Rate Limit |
+| Issue Type | Missing CSP / Static Headers & Unlogged Auth Failures |
 | Impact | Medium |
-| Affected File | `server.ts:231-290, 334, 504, 558` |
-| Test Scenario | Reusing an owner token after `POST /api/auth/logout` or `POST /api/auth/change-credentials`, or spoofing `X-Forwarded-For` to bypass login throttling |
+| Affected File | `api/index.ts:625-652, 770-811`, `vercel.json:4-28` |
+| Test Scenario | Checking response headers on `/` and `/api/health`, and submitting invalid credentials to `POST /api/auth/login` |
 
 #### How It Was Fixed
-Added unique `jti` + `ver` claims verified on every `requireOwner` call, server-side revocation on logout and credential changes, and `trust proxy` restricted to `1` reverse proxy hop.
+Added `Content-Security-Policy` and baseline protective headers across Express and Vercel configs, and added structured `logSecurityEvent()` warnings on failed logins, rate-limit hits, claims, and credential updates without logging sensitive values.
 
 #### Step-by-Step Trace
 | Step | What Happens in the Code | Outcome |
 |---|---|---|
-| 1 | Owner triggers sign-out (`App.tsx:162`) or credential update | Calls `POST /api/auth/logout` or `change-credentials` |
-| 2 | Server records `jti` in `revokedTokens` (`server.ts:506`) or increments `tokenVersion` (`server.ts:558`) | Previous token fails `verifyToken` check (`server.ts:276-283`) |
-| 3 | Replaying the prior token returns HTTP `401` | **Handled Safely** |
+| 1 | Request arrives at Express or Vercel edge | Receives `HSTS`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, and `Content-Security-Policy` |
+| 2 | Invalid login reaches `POST /api/auth/login` | Calls `logSecurityEvent('auth_login_failed', req, ...)` without logging password |
+| 3 | Response returns generic Arabic `401` message | **Handled Safely** |
 
 #### Conclusion
-**Fix Verified** - Logged-out and pre-rotation owner tokens are rejected on the server, and per-IP login rate limits cannot be spoofed via client headers.
-
----
-
-### 3. Public Inquiry Flood & Google Maps Quota Drain Prevention
-#### Summary
-| Field | Value |
-|---|---|
-| Issue Type | Missing Rate Limiting & Uncapped Body Sizes on Public Routes |
-| Impact | High |
-| Affected File | `server.ts:355, 575, 1020, 1155` |
-| Test Scenario | Exceeding 8 `POST /api/inquiries` calls in 15 minutes, 45 Maps proxy calls in 1 minute, or sending a >100KB JSON payload to `/api/inquiries` |
-
-#### How It Was Fixed
-Scoped `4mb` JSON parsing strictly to `/api/upload-image`, capped all other JSON routes at `100kb`, and enforced bounded-memory per-IP rate limiters with `Retry-After` headers.
-
-#### Conclusion
-**Fix Verified** - Excess inquiry submissions, oversized JSON bodies, and Maps quota drain attempts are rejected cleanly with HTTP `413`/`429`.
+**Fix Verified** — Responses carry hardened security headers across both hosts and auth anomalies are logged safely.
