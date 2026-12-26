@@ -14,6 +14,7 @@ import {TRANSLATIONS, type Lang} from './data/i18n';
 import {auth as firebaseAuth, isAuthorizedOwnerUser} from './firebase';
 import {fetchFleetOverrides} from './services/firestoreData';
 import {Header} from './components/Header';
+import {DesignControls} from './components/DesignControls';
 import {FinancingCalculator, ScrollProgressBar} from './components/InteractiveTools';
 import {OwnerAuthForm, type AuthState} from './components/OwnerAuthForm';
 import {ShowroomGallerySection} from './components/ShowroomGallerySection';
@@ -255,10 +256,11 @@ export default function App() {
       />
 
       <FloatingContactDock lang={lang} t={t} />
+      <DesignControls lang={lang} />
 
       {/* Desktop / Modal Owner Login */}
       {authModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground-950/70 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian-950/75 p-4 backdrop-blur-sm">
           <div className="relative w-full max-w-md rounded-xl border border-background-300 bg-background-50 p-2 shadow-2xl">
             <button
               type="button"

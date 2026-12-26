@@ -134,7 +134,7 @@ export function ShowroomOpenStatus({
       ? 'text-emerald-300'
       : 'text-emerald-700'
     : variant === 'dark'
-      ? 'text-background-300'
+      ? 'text-alabaster-300'
       : 'text-foreground-600';
 
   return (
@@ -396,7 +396,7 @@ export function FinancingCalculator({
           </div>
 
           {/* Result Column */}
-          <div className="flex flex-col justify-between rounded-2xl border border-background-200 bg-foreground-950 p-6 text-background-50 md:p-8 lg:col-span-5">
+          <div className="shimmer-border industrial-grid flex flex-col justify-between rounded-2xl p-6 text-alabaster-50 shadow-xl md:p-8 lg:col-span-5">
             <div>
               <p className="text-xs font-bold text-primary-400">
                 {isAr ? 'القسط الشهري التقديري' : 'Estimated Monthly Payment'}
@@ -406,12 +406,12 @@ export function FinancingCalculator({
                 initial={{opacity: 0.6, y: 4}}
                 animate={{opacity: 1, y: 0}}
                 transition={{duration: 0.18}}
-                className="mt-2 font-heading text-4xl font-extrabold text-white tabular-nums md:text-5xl"
+                className="font-num mt-2 text-5xl font-bold text-white md:text-6xl"
               >
                 {monthlyPayment.toLocaleString('en-US')}{' '}
-                <span className="text-base font-bold text-primary-400">{isAr ? 'ج.م' : 'EGP'}</span>
+                <span className="font-heading text-base font-bold text-primary-400">{isAr ? 'ج.م' : 'EGP'}</span>
               </motion.p>
-              <p className="mt-1 text-xs text-background-300">
+              <p className="mt-1 text-xs text-alabaster-300">
                 {isAr
                   ? `لمدة ${months} شهر · تقدير استرشادي قابل للتعديل عند التعاقد`
                   : `Over ${months} months · indicative estimate subject to approval`}
@@ -419,7 +419,7 @@ export function FinancingCalculator({
 
               {/* Stacked Composition Bar */}
               <div className="mt-6">
-                <div className="flex h-3 w-full overflow-hidden rounded-full bg-background-50/15">
+                <div className="flex h-3 w-full overflow-hidden rounded-full bg-alabaster-50/15">
                   <div
                     style={{width: `${downShare}%`}}
                     className="h-full bg-primary-400 transition-all duration-300"
@@ -430,10 +430,10 @@ export function FinancingCalculator({
                   />
                   <div
                     style={{width: `${loanShare}%`}}
-                    className="h-full bg-background-50/40 transition-all duration-300"
+                    className="h-full bg-alabaster-50/35 transition-all duration-300"
                   />
                 </div>
-                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-background-300">
+                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-alabaster-300">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="h-2.5 w-2.5 rounded-sm bg-primary-400" />
                     <span>
@@ -449,7 +449,7 @@ export function FinancingCalculator({
                     </span>
                   )}
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-background-50/40" />
+                    <span className="h-2.5 w-2.5 rounded-sm bg-alabaster-50/35" />
                     <span>
                       {isAr ? 'مبلغ التمويل' : 'Financed'} ({loanShare}%)
                     </span>
@@ -457,29 +457,29 @@ export function FinancingCalculator({
                 </div>
               </div>
 
-              <div className="mt-6 divide-y divide-background-50/12 border-y border-background-50/12 text-xs">
+              <div className="mt-6 divide-y divide-alabaster-50/12 border-y border-alabaster-50/12 text-xs">
                 <div className="flex items-center justify-between py-3">
-                  <span className="text-background-300">
+                  <span className="text-alabaster-300">
                     {isAr ? 'المقدم النقدي المطلوب' : 'Cash Down Required'}
                   </span>
-                  <span className="font-bold text-white tabular-nums">
-                    {cashDownNeeded.toLocaleString('en-US')} {isAr ? 'ج.م' : 'EGP'}
+                  <span className="font-num text-base font-bold text-white">
+                    {cashDownNeeded.toLocaleString('en-US')} <span className="font-heading text-[11px]">{isAr ? 'ج.م' : 'EGP'}</span>
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-3">
-                  <span className="text-background-300">
+                  <span className="text-alabaster-300">
                     {isAr ? 'المبلغ المموّل' : 'Financed Principal'}
                   </span>
-                  <span className="font-bold text-white tabular-nums">
-                    {financedPrincipal.toLocaleString('en-US')} {isAr ? 'ج.م' : 'EGP'}
+                  <span className="font-num text-base font-bold text-white">
+                    {financedPrincipal.toLocaleString('en-US')} <span className="font-heading text-[11px]">{isAr ? 'ج.م' : 'EGP'}</span>
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-3">
-                  <span className="text-background-300">
+                  <span className="text-alabaster-300">
                     {isAr ? 'الإجمالي التقريبي' : 'Estimated Total'}
                   </span>
-                  <span className="font-bold text-primary-300 tabular-nums">
-                    {totalPayable.toLocaleString('en-US')} {isAr ? 'ج.م' : 'EGP'}
+                  <span className="font-num text-base font-bold text-primary-300">
+                    {totalPayable.toLocaleString('en-US')} <span className="font-heading text-[11px]">{isAr ? 'ج.م' : 'EGP'}</span>
                   </span>
                 </div>
               </div>
@@ -595,7 +595,7 @@ export function InspectionChecklist({lang}: {lang: Lang}) {
       ];
 
   return (
-    <div className="mt-8 rounded-2xl border border-background-50/15 bg-background-50/[0.04] p-5 md:p-6">
+    <div className="mt-8 rounded-2xl border border-alabaster-50/15 bg-alabaster-50/[0.04] p-5 backdrop-blur-sm md:p-6">
       <div className="flex items-center gap-2.5 text-primary-400">
         <ShieldCheck className="h-5 w-5 shrink-0" />
         <h3 className="font-heading text-base font-bold text-white">
@@ -603,7 +603,7 @@ export function InspectionChecklist({lang}: {lang: Lang}) {
         </h3>
       </div>
 
-      <div className="mt-4 divide-y divide-background-50/12">
+      <div className="mt-4 divide-y divide-alabaster-50/12">
         {items.map((item, idx) => {
           const isOpen = openIdx === idx;
           return (
@@ -614,10 +614,11 @@ export function InspectionChecklist({lang}: {lang: Lang}) {
                 className="flex w-full cursor-pointer items-center justify-between gap-3 py-3 text-start transition-colors hover:text-primary-300"
               >
                 <div>
-                  <p className="text-sm font-bold text-background-50">
-                    {`0${idx + 1}. ${item.title}`}
+                  <p className="text-sm font-bold text-alabaster-50">
+                    <span className="font-num me-1.5 text-primary-400">{`0${idx + 1}.`}</span>
+                    {item.title}
                   </p>
-                  <p className="mt-0.5 text-xs text-background-300">{item.summary}</p>
+                  <p className="mt-0.5 text-xs text-alabaster-300">{item.summary}</p>
                 </div>
                 <ChevronDown
                   className={`h-4 w-4 shrink-0 text-primary-400 transition-transform duration-200 ${
@@ -632,7 +633,7 @@ export function InspectionChecklist({lang}: {lang: Lang}) {
                     animate={{opacity: 1, height: 'auto'}}
                     exit={{opacity: 0, height: 0}}
                     transition={{duration: 0.2}}
-                    className="space-y-2 overflow-hidden pb-3 text-xs text-background-200"
+                    className="space-y-2 overflow-hidden pb-3 text-xs text-alabaster-200"
                   >
                     {item.points.map((pt) => (
                       <li key={pt} className="flex items-start gap-2">
@@ -816,7 +817,7 @@ export function UnitComparisonModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-foreground-950/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian-950/75 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       onClick={(e) => {
@@ -866,7 +867,7 @@ export function UnitComparisonModal({
                         type="button"
                         onClick={() => onRemove(u.id)}
                         aria-label={isAr ? 'إزالة من المقارنة' : 'Remove'}
-                        className="absolute end-2 top-2 flex h-7 w-7 cursor-pointer items-center justify-center rounded-md bg-foreground-950/80 text-white hover:bg-accent-600"
+                        className="absolute end-2 top-2 flex h-7 w-7 cursor-pointer items-center justify-center rounded-md bg-obsidian-950/80 text-white hover:bg-accent-600"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -887,13 +888,13 @@ export function UnitComparisonModal({
                     return (
                       <td
                         key={u.id}
-                        className={`px-3 py-3 tabular-nums ${
-                          best ? 'font-extrabold text-emerald-700' : 'font-semibold text-foreground-950'
+                        className={`px-3 py-3 font-num text-sm ${
+                          best ? 'font-bold text-emerald-700 dark:text-emerald-400' : 'font-semibold text-foreground-950'
                         }`}
                       >
                         {row.render(u)}
                         {best && (
-                          <span className="ms-1.5 text-[10px] font-bold text-emerald-600">
+                          <span className="ms-1.5 font-heading text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
                             {isAr ? '✓ الأفضل' : '✓ Best'}
                           </span>
                         )}

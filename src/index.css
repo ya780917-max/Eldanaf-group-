@@ -1,36 +1,243 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
-  --font-heading: "Alexandria", "IBM Plex Sans Arabic", sans-serif;
-  --font-body: "IBM Plex Sans Arabic", "Alexandria", system-ui, sans-serif;
-  --font-label: "Alexandria", "IBM Plex Sans Arabic", sans-serif;
+  --font-heading: var(--app-font-heading, "Cairo", "IBM Plex Sans Arabic", sans-serif);
+  --font-body: var(--app-font-body, "IBM Plex Sans Arabic", "Cairo", system-ui, sans-serif);
+  --font-label: var(--app-font-heading, "Cairo", "IBM Plex Sans Arabic", sans-serif);
+  --font-num: "Barlow Condensed", var(--app-font-heading, "Cairo"), sans-serif;
 
-  /* Warm Architectural Stone & Alabaster Neutrals */
-  --color-background-50: oklch(0.99 0.003 70);
-  --color-background-100: oklch(0.968 0.006 68);
-  --color-background-200: oklch(0.925 0.008 66);
-  --color-background-300: oklch(0.855 0.011 65);
+  /* Adaptive Page & Card Neutrals */
+  --color-background-50: var(--bg-50);
+  --color-background-100: var(--bg-100);
+  --color-background-200: var(--bg-200);
+  --color-background-300: var(--bg-300);
 
-  /* Deep Obsidian & Gunmetal Foregrounds */
-  --color-foreground-400: oklch(0.62 0.012 65);
-  --color-foreground-500: oklch(0.50 0.014 65);
-  --color-foreground-600: oklch(0.40 0.016 65);
-  --color-foreground-700: oklch(0.31 0.016 60);
-  --color-foreground-800: oklch(0.22 0.015 55);
-  --color-foreground-900: oklch(0.16 0.014 50);
-  --color-foreground-950: oklch(0.115 0.012 245);
+  /* Adaptive Foreground Text */
+  --color-foreground-400: var(--fg-400);
+  --color-foreground-500: var(--fg-500);
+  --color-foreground-600: var(--fg-600);
+  --color-foreground-700: var(--fg-700);
+  --color-foreground-800: var(--fg-800);
+  --color-foreground-900: var(--fg-900);
+  --color-foreground-950: var(--fg-950);
 
-  /* Luxury Heavy-Fleet Metallic Gold & Copper-Bronze Accents */
-  --color-primary-50: oklch(0.975 0.014 75);
-  --color-primary-300: oklch(0.86 0.10 78);
-  --color-primary-400: oklch(0.78 0.145 78);
-  --color-primary-500: oklch(0.56 0.15 52);
-  --color-primary-600: oklch(0.47 0.145 45);
-  --color-primary-700: oklch(0.39 0.135 40);
+  /* Always-Dark Dramatic Architectural Surfaces (Hero, Why, Footer, Modals) */
+  --color-obsidian-950: var(--obs-950);
+  --color-obsidian-900: var(--obs-900);
+  --color-obsidian-800: var(--obs-800);
 
-  /* Precision Crimson / Rust Highlight (warnings & destructive actions) */
+  /* Always-Light Ink on Obsidian Surfaces */
+  --color-alabaster-50: var(--ala-50);
+  --color-alabaster-100: var(--ala-100);
+  --color-alabaster-200: var(--ala-200);
+  --color-alabaster-300: var(--ala-300);
+
+  /* Palette Accents */
+  --color-primary-50: var(--pri-50);
+  --color-primary-300: var(--pri-300);
+  --color-primary-400: var(--pri-400);
+  --color-primary-500: var(--pri-500);
+  --color-primary-600: var(--pri-600);
+  --color-primary-700: var(--pri-700);
+
+  /* Semantic Destructive / Highlight */
   --color-accent-600: oklch(0.52 0.18 28);
   --color-accent-700: oklch(0.43 0.17 26);
+}
+
+/* --------------------- Typography Presets --------------------- */
+:root,
+:root[data-font="cairo"] {
+  --app-font-heading: "Cairo", "IBM Plex Sans Arabic", sans-serif;
+  --app-font-body: "IBM Plex Sans Arabic", "Cairo", system-ui, sans-serif;
+}
+
+:root[data-font="readex"] {
+  --app-font-heading: "Readex Pro", "Tajawal", sans-serif;
+  --app-font-body: "Tajawal", "Readex Pro", system-ui, sans-serif;
+}
+
+:root[data-font="alexandria"] {
+  --app-font-heading: "Alexandria", "IBM Plex Sans Arabic", sans-serif;
+  --app-font-body: "IBM Plex Sans Arabic", "Alexandria", system-ui, sans-serif;
+}
+
+/* ------------- Palette 1: Bronze Obsidian (Default) ----------- */
+:root,
+:root[data-palette="bronze"] {
+  --bg-50: oklch(0.99 0.003 70);
+  --bg-100: oklch(0.968 0.006 68);
+  --bg-200: oklch(0.925 0.008 66);
+  --bg-300: oklch(0.855 0.011 65);
+
+  --fg-400: oklch(0.60 0.012 65);
+  --fg-500: oklch(0.48 0.014 65);
+  --fg-600: oklch(0.39 0.016 65);
+  --fg-700: oklch(0.30 0.016 60);
+  --fg-800: oklch(0.22 0.015 55);
+  --fg-900: oklch(0.16 0.014 50);
+  --fg-950: oklch(0.115 0.012 245);
+
+  --obs-950: oklch(0.115 0.012 245);
+  --obs-900: oklch(0.165 0.013 245);
+  --obs-800: oklch(0.22 0.014 245);
+
+  --ala-50: oklch(0.985 0.004 70);
+  --ala-100: oklch(0.955 0.006 68);
+  --ala-200: oklch(0.90 0.008 66);
+  --ala-300: oklch(0.79 0.010 65);
+
+  --pri-50: oklch(0.975 0.016 75);
+  --pri-300: oklch(0.86 0.10 78);
+  --pri-400: oklch(0.78 0.145 78);
+  --pri-500: oklch(0.56 0.15 52);
+  --pri-600: oklch(0.48 0.145 46);
+  --pri-700: oklch(0.40 0.135 42);
+}
+
+:root.dark,
+:root.dark[data-palette="bronze"] {
+  --bg-50: oklch(0.135 0.010 60);
+  --bg-100: oklch(0.175 0.011 58);
+  --bg-200: oklch(0.24 0.012 58);
+  --bg-300: oklch(0.32 0.014 58);
+
+  --fg-400: oklch(0.64 0.010 68);
+  --fg-500: oklch(0.73 0.009 70);
+  --fg-600: oklch(0.80 0.008 70);
+  --fg-700: oklch(0.86 0.007 70);
+  --fg-800: oklch(0.91 0.006 70);
+  --fg-900: oklch(0.95 0.005 70);
+  --fg-950: oklch(0.985 0.004 70);
+
+  --obs-950: oklch(0.10 0.010 55);
+  --obs-900: oklch(0.145 0.011 55);
+  --obs-800: oklch(0.20 0.012 55);
+
+  --pri-50: oklch(0.23 0.038 56);
+  --pri-300: oklch(0.87 0.11 80);
+  --pri-400: oklch(0.80 0.148 76);
+  --pri-500: oklch(0.69 0.155 62);
+  --pri-600: oklch(0.59 0.155 52);
+  --pri-700: oklch(0.50 0.148 46);
+}
+
+/* --------------- Palette 2: Steel Navy & Amber ---------------- */
+:root[data-palette="steel"] {
+  --bg-50: oklch(0.988 0.004 245);
+  --bg-100: oklch(0.962 0.008 245);
+  --bg-200: oklch(0.912 0.012 245);
+  --bg-300: oklch(0.835 0.016 245);
+
+  --fg-400: oklch(0.59 0.020 245);
+  --fg-500: oklch(0.47 0.022 245);
+  --fg-600: oklch(0.38 0.024 245);
+  --fg-700: oklch(0.29 0.026 245);
+  --fg-800: oklch(0.22 0.026 245);
+  --fg-900: oklch(0.17 0.026 248);
+  --fg-950: oklch(0.13 0.028 250);
+
+  --obs-950: oklch(0.16 0.038 252);
+  --obs-900: oklch(0.21 0.042 252);
+  --obs-800: oklch(0.27 0.044 252);
+
+  --ala-50: oklch(0.985 0.004 245);
+  --ala-100: oklch(0.955 0.007 245);
+  --ala-200: oklch(0.90 0.011 245);
+  --ala-300: oklch(0.79 0.014 245);
+
+  --pri-50: oklch(0.97 0.018 72);
+  --pri-300: oklch(0.86 0.115 80);
+  --pri-400: oklch(0.79 0.155 72);
+  --pri-500: oklch(0.60 0.16 58);
+  --pri-600: oklch(0.51 0.155 50);
+  --pri-700: oklch(0.43 0.145 45);
+}
+
+:root.dark[data-palette="steel"] {
+  --bg-50: oklch(0.135 0.026 252);
+  --bg-100: oklch(0.175 0.028 252);
+  --bg-200: oklch(0.24 0.032 252);
+  --bg-300: oklch(0.32 0.034 252);
+
+  --fg-400: oklch(0.66 0.018 245);
+  --fg-500: oklch(0.74 0.014 245);
+  --fg-600: oklch(0.81 0.012 245);
+  --fg-700: oklch(0.87 0.010 245);
+  --fg-800: oklch(0.92 0.008 245);
+  --fg-900: oklch(0.955 0.006 245);
+  --fg-950: oklch(0.985 0.004 245);
+
+  --obs-950: oklch(0.105 0.026 254);
+  --obs-900: oklch(0.148 0.030 254);
+  --obs-800: oklch(0.205 0.034 254);
+
+  --pri-50: oklch(0.23 0.042 252);
+  --pri-300: oklch(0.88 0.115 80);
+  --pri-400: oklch(0.81 0.155 72);
+  --pri-500: oklch(0.71 0.16 62);
+  --pri-600: oklch(0.61 0.16 54);
+  --pri-700: oklch(0.52 0.15 48);
+}
+
+/* --------- Palette 3: Matte Charcoal & Vivid Copper ----------- */
+:root[data-palette="charcoal"] {
+  --bg-50: oklch(0.985 0.002 260);
+  --bg-100: oklch(0.955 0.003 260);
+  --bg-200: oklch(0.905 0.004 260);
+  --bg-300: oklch(0.825 0.006 260);
+
+  --fg-400: oklch(0.58 0.006 260);
+  --fg-500: oklch(0.46 0.007 260);
+  --fg-600: oklch(0.37 0.008 260);
+  --fg-700: oklch(0.28 0.008 260);
+  --fg-800: oklch(0.21 0.008 260);
+  --fg-900: oklch(0.16 0.008 260);
+  --fg-950: oklch(0.115 0.008 260);
+
+  --obs-950: oklch(0.125 0.006 260);
+  --obs-900: oklch(0.175 0.007 260);
+  --obs-800: oklch(0.235 0.008 260);
+
+  --ala-50: oklch(0.985 0.002 260);
+  --ala-100: oklch(0.95 0.003 260);
+  --ala-200: oklch(0.89 0.004 260);
+  --ala-300: oklch(0.77 0.005 260);
+
+  --pri-50: oklch(0.97 0.020 42);
+  --pri-300: oklch(0.82 0.125 46);
+  --pri-400: oklch(0.72 0.175 44);
+  --pri-500: oklch(0.61 0.185 40);
+  --pri-600: oklch(0.53 0.185 37);
+  --pri-700: oklch(0.44 0.170 35);
+}
+
+:root.dark[data-palette="charcoal"] {
+  --bg-50: oklch(0.125 0.005 260);
+  --bg-100: oklch(0.168 0.006 260);
+  --bg-200: oklch(0.23 0.007 260);
+  --bg-300: oklch(0.31 0.008 260);
+
+  --fg-400: oklch(0.64 0.006 260);
+  --fg-500: oklch(0.72 0.006 260);
+  --fg-600: oklch(0.80 0.005 260);
+  --fg-700: oklch(0.86 0.004 260);
+  --fg-800: oklch(0.91 0.003 260);
+  --fg-900: oklch(0.95 0.003 260);
+  --fg-950: oklch(0.985 0.002 260);
+
+  --obs-950: oklch(0.095 0.005 260);
+  --obs-900: oklch(0.14 0.006 260);
+  --obs-800: oklch(0.195 0.007 260);
+
+  --pri-50: oklch(0.24 0.048 40);
+  --pri-300: oklch(0.84 0.125 48);
+  --pri-400: oklch(0.75 0.175 44);
+  --pri-500: oklch(0.66 0.185 40);
+  --pri-600: oklch(0.58 0.185 38);
+  --pri-700: oklch(0.49 0.175 35);
 }
 
 html {
@@ -43,8 +250,130 @@ body {
   color: var(--color-foreground-950);
   margin: 0;
   -webkit-font-smoothing: antialiased;
+  transition: background-color 220ms ease, color 220ms ease;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.font-num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.015em;
+}
+
+/* --------------- Architectural Grid & Geometric Surfaces --------------- */
+.industrial-grid {
+  background-image:
+    linear-gradient(to right, color-mix(in oklch, var(--ala-50) 5.5%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklch, var(--ala-50) 5.5%, transparent) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+.industrial-grid-light {
+  background-image:
+    linear-gradient(to right, color-mix(in oklch, var(--fg-950) 4%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklch, var(--fg-950) 4%, transparent) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+/* Subtle chamfered corner highlight frame (does not clip inner copy) */
+.chamfer-accent {
+  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px));
+}
+
+/* Sliding metallic specular sheen on card hover */
+.metallic-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.metallic-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    color-mix(in oklch, var(--pri-300) 14%, white 10%) 45%,
+    transparent 70%
+  );
+  transform: translateX(-120%);
+  transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 2;
+}
+
+.metallic-sheen:hover::after {
+  transform: translateX(120%);
+}
+
+/* Subtle animated metallic hairline border for primary highlight cards & CTA */
+@property --shimmer-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes shimmer-spin {
+  to {
+    --shimmer-angle: 360deg;
+  }
+}
+
+.shimmer-border {
+  position: relative;
+  background:
+    linear-gradient(var(--obs-900), var(--obs-900)) padding-box,
+    conic-gradient(
+      from var(--shimmer-angle),
+      color-mix(in oklch, var(--pri-400) 20%, transparent) 0deg,
+      var(--pri-400) 70deg,
+      color-mix(in oklch, var(--pri-300) 90%, white) 95deg,
+      color-mix(in oklch, var(--pri-400) 18%, transparent) 160deg,
+      color-mix(in oklch, var(--pri-400) 18%, transparent) 360deg
+    ) border-box;
+  border: 1.5px solid transparent;
+  animation: shimmer-spin 7s linear infinite;
+}
+
+.shimmer-border-cta {
+  position: relative;
+  background:
+    linear-gradient(var(--pri-600), var(--pri-600)) padding-box,
+    conic-gradient(
+      from var(--shimmer-angle),
+      color-mix(in oklch, var(--pri-300) 35%, transparent) 0deg,
+      color-mix(in oklch, var(--pri-300) 95%, white) 65deg,
+      color-mix(in oklch, var(--pri-300) 30%, transparent) 130deg,
+      color-mix(in oklch, var(--pri-300) 30%, transparent) 360deg
+    ) border-box;
+  border: 1.5px solid transparent;
+  animation: shimmer-spin 5.5s linear infinite;
+}
+
+.shimmer-border-cta:hover {
+  background:
+    linear-gradient(var(--pri-700), var(--pri-700)) padding-box,
+    conic-gradient(
+      from var(--shimmer-angle),
+      color-mix(in oklch, var(--pri-300) 55%, transparent) 0deg,
+      white 70deg,
+      color-mix(in oklch, var(--pri-300) 45%, transparent) 140deg,
+      color-mix(in oklch, var(--pri-300) 45%, transparent) 360deg
+    ) border-box;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .metallic-sheen::after {
+    display: none;
+  }
+  .shimmer-border,
+  .shimmer-border-cta {
+    animation: none;
+  }
 }

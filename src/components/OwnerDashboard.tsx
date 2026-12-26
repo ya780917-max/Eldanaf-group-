@@ -990,10 +990,10 @@ export function OwnerDashboard({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground-950/70 p-3 backdrop-blur-sm md:p-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian-950/75 p-3 backdrop-blur-sm md:p-6">
       <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-background-300 bg-background-50 shadow-2xl">
         {/* Top bar */}
-        <div className="flex items-center justify-between gap-4 border-b border-background-200 bg-foreground-950 px-5 py-4 text-background-50">
+        <div className="flex items-center justify-between gap-4 border-b border-alabaster-50/15 bg-obsidian-950 px-5 py-4 text-alabaster-50">
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-600 text-white">
               <ShieldCheck className="h-5 w-5" />
@@ -1002,7 +1002,7 @@ export function OwnerDashboard({
               <h2 className="text-base font-bold">
                 {isAr ? 'لوحة تحكم المالك — الدنف جروب' : 'Owner Control Panel — Danf Group'}
               </h2>
-              <p className="text-xs text-background-300 tabular-nums" dir="ltr">
+              <p className="font-num text-xs text-alabaster-300" dir="ltr">
                 {auth.ownerPhone}
               </p>
             </div>
@@ -1012,7 +1012,7 @@ export function OwnerDashboard({
             <button
               type="button"
               onClick={onLogout}
-              className="flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-background-50/20 px-3 text-xs font-semibold text-background-100 hover:bg-background-50/10"
+              className="flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-alabaster-50/20 px-3 text-xs font-semibold text-alabaster-100 hover:bg-alabaster-50/10"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>{isAr ? 'خروج' : 'Sign Out'}</span>
@@ -1021,7 +1021,7 @@ export function OwnerDashboard({
               type="button"
               onClick={onClose}
               aria-label="Close"
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-background-50/20 text-background-100 hover:bg-background-50/10"
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-alabaster-50/20 text-alabaster-100 hover:bg-alabaster-50/10"
             >
               <X className="h-4 w-4" />
             </button>
@@ -1183,9 +1183,9 @@ export function OwnerDashboard({
           {(tab === 'inquiries' || tab === 'trash' || tab === 'fleet') && (
             <div className="mb-4">
               {!cloudOwnerVerified ? (
-                <div className="flex flex-col gap-3 rounded-xl border border-amber-500/40 bg-amber-50 p-4 text-xs text-foreground-900 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-foreground-900 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-start gap-2.5">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                     <div className="space-y-1">
                       <p className="font-bold text-foreground-950">
                         {isAr
@@ -1198,7 +1198,7 @@ export function OwnerDashboard({
                           : `Sign in once with (${OWNER_EMAIL}) so vehicle additions and deletions persist permanently on Vercel.`}
                       </p>
                       {cloudAuthError && (
-                        <p className="font-semibold text-accent-700">{cloudAuthError}</p>
+                        <p className="font-semibold text-accent-700 dark:text-rose-400">{cloudAuthError}</p>
                       )}
                     </div>
                   </div>
@@ -1221,9 +1221,9 @@ export function OwnerDashboard({
                   </button>
                 </div>
               ) : (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-50/70 px-4 py-2.5 text-xs text-emerald-950">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-950 dark:text-emerald-200">
                   <div className="flex items-center gap-2">
-                    <Cloud className="h-4 w-4 shrink-0 text-emerald-700" />
+                    <Cloud className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
                     <span className="font-semibold">
                       {isAr
                         ? `الحفظ السحابي الدائم مفعّل (${firebaseUser?.email})`
@@ -1233,7 +1233,7 @@ export function OwnerDashboard({
                   <button
                     type="button"
                     onClick={() => void firebaseLogOut()}
-                    className="cursor-pointer font-semibold text-emerald-800 underline hover:text-emerald-950"
+                    className="cursor-pointer font-semibold text-emerald-800 underline hover:text-emerald-950 dark:text-emerald-300 dark:hover:text-emerald-100"
                   >
                     {isAr ? 'تبديل الحساب' : 'Switch Account'}
                   </button>
@@ -2233,9 +2233,9 @@ export function OwnerDashboard({
               </div>
 
               {notifStatus.ephemeral && notifStatus.source === 'saved' && (
-                <div className="rounded-xl border border-amber-500/40 bg-amber-50 p-4 text-xs leading-6 text-foreground-900">
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs leading-6 text-foreground-900">
                   <p className="flex items-center gap-2 font-bold text-foreground-950">
-                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                     <span>
                       {isAr
                         ? 'ملاحظة مهمة لنسخة Vercel (لماذا لا تصل الإشعارات دائماً؟)'

@@ -1,5 +1,5 @@
-import {useEffect, useMemo, useState} from 'react';
-import {AnimatePresence, motion} from 'motion/react';
+import {useEffect, useMemo, useRef, useState} from 'react';
+import {AnimatePresence, motion, useScroll, useTransform} from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -30,6 +30,7 @@ import {
 import type {Lang} from '../data/i18n';
 import {CATEGORIES, HERO_IMAGE, type CategoryId, type TruckUnit} from '../data/fleet';
 import {createInquiryInFirestore} from '../services/firestoreData';
+import {DiagonalDivider, MagneticWrap, TiltCard} from './DesignControls';
 import {
   AnimatedCounter,
   InspectionChecklist,
@@ -102,15 +103,34 @@ export function HeroSection({
   t: (k: string) => string;
 }) {
   const isAr = lang === 'ar';
+  const heroRef = useRef<HTMLElement | null>(null);
+  const {scrollYProgress} = useScroll({
+    target: heroRef,
+    offset: ['start start', 'end start'],
+  });
+  const photoY = useTransform(scrollYProgress, [0, 1], ['0%', '10%']);
+  const photoScale = useTransform(scrollYProgress, [0, 1], [1, 1.07]);
+
   return (
+    <>
     <section
+      ref={heroRef}
       id="hero"
-      className="border-b border-background-200 bg-foreground-950 text-background-50"
+      className="industrial-grid relative overflow-hidden bg-obsidian-950 text-alabaster-50"
     >
-      <div className="mx-auto w-full max-w-[1320px] px-4 py-10 md:px-8 md:py-16">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-32 start-1/4 h-80 w-80 rounded-full bg-primary-500/10 blur-3xl"
+      />
+      <div className="relative mx-auto w-full max-w-[1320px] px-4 py-10 md:px-8 md:py-16">
         <div className="grid grid-cols-1 items-stretch gap-7 lg:grid-cols-12 lg:gap-8">
           {/* Copy Column */}
-          <div className="flex flex-col justify-between rounded-2xl border border-background-50/12 bg-background-50/[0.04] p-7 md:p-10 lg:col-span-6">
+          <motion.div
+            initial={{opacity: 0, y: 14}}
+            animate={{opacity: 1, y: 0}}
+            transition={{duration: 0.42, ease: [0.22, 1, 0.36, 1]}}
+            className="flex flex-col justify-between rounded-2xl border border-alabaster-50/12 bg-alabaster-50/[0.04] p-7 backdrop-blur-sm md:p-10 lg:col-span-6"
+          >
             <div>
               <a
                 href={GOOGLE_MAPS_URL}
@@ -121,33 +141,35 @@ export function HeroSection({
                 <MapPin className="h-3.5 w-3.5 shrink-0" />
                 <span>{t('hero.eyebrow')}</span>
               </a>
-              <h1 className="mt-4 font-heading text-4xl font-extrabold leading-[1.15] text-background-50 [text-wrap:balance] md:text-5xl">
+              <h1 className="mt-4 font-heading text-4xl font-extrabold leading-[1.15] text-alabaster-50 [text-wrap:balance] md:text-5xl">
                 {t('hero.title')}{' '}
                 <span className="text-primary-400">{t('hero.titleAccent')}</span>
               </h1>
-              <p className="mt-5 max-w-xl text-sm leading-7 text-background-200/85 md:text-base">
+              <p className="mt-5 max-w-xl text-sm leading-7 text-alabaster-200/85 md:text-base">
                 {t('hero.desc')}
               </p>
             </div>
 
             <div className="mt-8">
               <div className="flex flex-wrap items-center gap-3">
-                <a
-                  href="#fleet"
-                  className="inline-flex h-12 items-center gap-2 rounded-lg bg-primary-600 px-6 text-sm font-bold text-white shadow-sm transition-colors hover:bg-primary-700 whitespace-nowrap shrink-0"
-                >
-                  <span>{t('hero.ctaPrimary')}</span>
-                  {isAr ? <ArrowLeft className="h-4 w-4" /> : <ArrowRight className="h-4 w-4" />}
-                </a>
+                <MagneticWrap>
+                  <a
+                    href="#fleet"
+                    className="shimmer-border-cta inline-flex h-12 items-center gap-2 rounded-lg px-6 text-sm font-bold text-white shadow-lg transition-transform hover:-translate-y-0.5 whitespace-nowrap shrink-0"
+                  >
+                    <span>{t('hero.ctaPrimary')}</span>
+                    {isAr ? <ArrowLeft className="h-4 w-4" /> : <ArrowRight className="h-4 w-4" />}
+                  </a>
+                </MagneticWrap>
                 <a
                   href="#quote"
-                  className="inline-flex h-12 items-center gap-2 rounded-lg border border-background-50/25 bg-background-50/5 px-6 text-sm font-bold text-background-50 transition-colors hover:border-primary-400 hover:text-primary-300 whitespace-nowrap shrink-0"
+                  className="inline-flex h-12 items-center gap-2 rounded-lg border border-alabaster-50/25 bg-alabaster-50/5 px-6 text-sm font-bold text-alabaster-50 transition-colors hover:border-primary-400 hover:text-primary-300 whitespace-nowrap shrink-0"
                 >
                   <span>{t('hero.ctaSecondary')}</span>
                 </a>
               </div>
 
-              <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-background-50/12 pt-5 text-xs font-medium text-background-300">
+              <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-alabaster-50/12 pt-5 text-xs font-medium text-alabaster-300">
                 <span>{t('hero.chip1')}</span>
                 <span aria-hidden="true" className="text-primary-400">·</span>
                 <span>{t('hero.chip2')}</span>
@@ -155,20 +177,30 @@ export function HeroSection({
                 <span>{t('hero.chip3')}</span>
               </div>
             </div>
-          </div>
+          </motion.div>
 
-          {/* Visual Showcase Column (Flagship Showroom Photo) */}
-          <div className="flex flex-col overflow-hidden rounded-2xl border border-background-50/15 bg-foreground-900 lg:col-span-6">
-            <div className="relative aspect-[4/3] w-full flex-1 bg-foreground-950">
-              <TruckImage
-                src={HERO_IMAGE}
-                alt={t('brand.name')}
-                loading="eager"
-                fetchPriority="high"
-                className="h-full w-full object-cover object-center"
-              />
+          {/* Visual Showcase Column (Flagship Showroom Photo with Scroll Parallax & Chamfer Frame) */}
+          <motion.div
+            initial={{opacity: 0, y: 18}}
+            animate={{opacity: 1, y: 0}}
+            transition={{duration: 0.48, delay: 0.08, ease: [0.22, 1, 0.36, 1]}}
+            className="chamfer-accent metallic-sheen flex flex-col overflow-hidden border border-alabaster-50/15 bg-obsidian-900 shadow-2xl lg:col-span-6"
+          >
+            <div className="relative aspect-[4/3] w-full flex-1 overflow-hidden bg-obsidian-950">
+              <motion.div
+                style={{y: photoY, scale: photoScale}}
+                className="h-full w-full will-change-transform"
+              >
+                <TruckImage
+                  src={HERO_IMAGE}
+                  alt={t('brand.name')}
+                  loading="eager"
+                  fetchPriority="high"
+                  className="h-full w-full object-cover object-center"
+                />
+              </motion.div>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-background-50/12 bg-foreground-950/90 px-4 py-3.5 text-background-50 sm:px-5">
+            <div className="relative z-[3] flex flex-wrap items-center justify-between gap-3 border-t border-alabaster-50/12 bg-obsidian-950/95 px-4 py-3.5 text-alabaster-50 sm:px-5">
               <a
                 href={GOOGLE_MAPS_URL}
                 target="_blank"
@@ -190,45 +222,52 @@ export function HeroSection({
               </a>
               <a
                 href="tel:+201090050505"
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-background-50/20 bg-background-50/5 px-3.5 text-xs font-bold text-background-50 transition-colors hover:border-primary-400 hover:text-primary-300 tabular-nums"
+                className="inline-flex h-10 items-center gap-2 rounded-lg border border-alabaster-50/20 bg-alabaster-50/5 px-3.5 font-num text-sm font-bold text-alabaster-50 transition-colors hover:border-primary-400 hover:text-primary-300"
                 dir="ltr"
               >
                 <Phone className="h-3.5 w-3.5 text-primary-400" />
                 <span>+20 10 900 50 505</span>
               </a>
             </div>
-          </div>
+          </motion.div>
         </div>
 
         {/* Full-Width 4-Column KPI Ribbon with Animated Counters */}
-        <div className="mt-8 grid grid-cols-2 divide-y divide-background-50/12 rounded-2xl border border-background-50/12 bg-background-50/[0.03] md:grid-cols-4 md:divide-x md:divide-y-0 rtl:md:divide-x-reverse">
+        <motion.div
+          initial={{opacity: 0, y: 14}}
+          animate={{opacity: 1, y: 0}}
+          transition={{duration: 0.4, delay: 0.16}}
+          className="mt-8 grid grid-cols-2 divide-y divide-alabaster-50/12 rounded-2xl border border-alabaster-50/12 bg-alabaster-50/[0.03] backdrop-blur-sm md:grid-cols-4 md:divide-x md:divide-y-0 rtl:md:divide-x-reverse"
+        >
           <div className="px-6 py-5">
-            <p className="font-heading text-2xl font-extrabold text-primary-400 tabular-nums md:text-3xl">
+            <p className="font-num text-3xl font-bold text-primary-400 md:text-4xl">
               <AnimatedCounter value={1200} prefix="+" />
             </p>
-            <p className="mt-1 text-xs font-medium text-background-300">{t('stats.trucks')}</p>
+            <p className="mt-1 text-xs font-medium text-alabaster-300">{t('stats.trucks')}</p>
           </div>
           <div className="px-6 py-5">
-            <p className="font-heading text-2xl font-extrabold text-primary-400 tabular-nums md:text-3xl">
+            <p className="font-num text-3xl font-bold text-primary-400 md:text-4xl">
               <AnimatedCounter value={18} />
             </p>
-            <p className="mt-1 text-xs font-medium text-background-300">{t('stats.years')}</p>
+            <p className="mt-1 text-xs font-medium text-alabaster-300">{t('stats.years')}</p>
           </div>
           <div className="px-6 py-5">
-            <p className="font-heading text-2xl font-extrabold text-primary-400 tabular-nums md:text-3xl" dir="ltr">
+            <p className="font-num text-3xl font-bold text-primary-400 md:text-4xl" dir="ltr">
               24/7
             </p>
-            <p className="mt-1 text-xs font-medium text-background-300">{t('stats.support')}</p>
+            <p className="mt-1 text-xs font-medium text-alabaster-300">{t('stats.support')}</p>
           </div>
           <div className="px-6 py-5">
-            <p className="font-heading text-2xl font-extrabold text-primary-400 tabular-nums md:text-3xl">
+            <p className="font-num text-3xl font-bold text-primary-400 md:text-4xl">
               <AnimatedCounter value={98} suffix="%" />
             </p>
-            <p className="mt-1 text-xs font-medium text-background-300">{t('stats.satisfaction')}</p>
+            <p className="mt-1 text-xs font-medium text-alabaster-300">{t('stats.satisfaction')}</p>
           </div>
-        </div>
+        </motion.div>
       </div>
     </section>
+    <DiagonalDivider topClass="bg-obsidian-950" bottomClass="text-background-50" />
+    </>
   );
 }
 
@@ -274,7 +313,7 @@ export function CategoriesSection({
                 viewport={{once: true, amount: 0.2}}
                 transition={{duration: 0.3, delay: index * 0.05}}
                 onClick={() => onSelectCategory(cat.id)}
-                className={`group relative block overflow-hidden rounded-2xl border border-background-200 bg-foreground-950 ${
+                className={`metallic-sheen group relative block overflow-hidden rounded-2xl border border-background-200 bg-obsidian-950 transition-colors hover:border-primary-500/60 ${
                   isMarquee ? 'h-72 lg:col-span-3' : 'h-64 lg:col-span-2'
                 }`}
               >
@@ -283,19 +322,19 @@ export function CategoriesSection({
                   alt={t(cat.nameKey)}
                   className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-foreground-950 via-foreground-950/40 to-transparent" />
-                <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 p-5">
+                <div className="absolute inset-0 bg-gradient-to-t from-obsidian-950 via-obsidian-950/40 to-transparent" />
+                <div className="absolute inset-x-0 bottom-0 z-[3] flex items-end justify-between gap-4 p-5">
                   <div>
-                    <h3 className="font-heading text-xl font-bold text-background-50">
+                    <h3 className="font-heading text-xl font-bold text-alabaster-50">
                       {t(cat.nameKey)}
                     </h3>
-                    <p className="mt-1 text-xs leading-5 text-background-200">
+                    <p className="mt-1 text-xs leading-5 text-alabaster-200">
                       {t(cat.descKey)}
                       {count > 0 && (
                         <>
                           <span aria-hidden="true"> · </span>
-                          <span className="font-bold text-primary-300 tabular-nums">
-                            {count} {isAr ? 'وحدة' : count === 1 ? 'unit' : 'units'}
+                          <span className="font-num text-sm font-bold text-primary-300">
+                            {count} <span className="font-heading text-xs">{isAr ? 'وحدة' : count === 1 ? 'unit' : 'units'}</span>
                           </span>
                         </>
                       )}
@@ -716,12 +755,12 @@ export function FleetSection({
         {/* Fleet Grid */}
         {filtered.length === 0 ? (
           fleet.length === 0 ? (
-            <div className="mt-8 rounded-2xl border border-background-200 bg-foreground-950 p-10 text-center text-background-50">
+            <div className="industrial-grid mt-8 rounded-2xl border border-alabaster-50/15 bg-obsidian-950 p-10 text-center text-alabaster-50">
               <Truck className="mx-auto h-10 w-10 text-primary-400" />
-              <h3 className="mt-3 font-heading text-xl font-bold text-background-50">
+              <h3 className="mt-3 font-heading text-xl font-bold text-alabaster-50">
                 {t('catalog.yardEmptyTitle')}
               </h3>
-              <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-background-300">
+              <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-alabaster-300">
                 {t('catalog.yardEmptyDesc')}
               </p>
               <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
@@ -740,7 +779,7 @@ export function FleetSection({
                 </a>
                 <a
                   href="tel:+201090050505"
-                  className="inline-flex h-11 items-center gap-2 rounded-lg border border-background-50/25 px-5 text-xs font-bold text-background-50 hover:border-primary-400 hover:text-primary-300 tabular-nums"
+                  className="inline-flex h-11 items-center gap-2 rounded-lg border border-alabaster-50/25 px-5 font-num text-sm font-bold text-alabaster-50 hover:border-primary-400 hover:text-primary-300"
                   dir="ltr"
                 >
                   <Phone className="h-4 w-4 text-primary-400" />
@@ -776,13 +815,13 @@ export function FleetSection({
               )}`;
 
               return (
+                <TiltCard key={unit.id} className="h-full rounded-2xl">
                 <motion.article
-                  key={unit.id}
                   layout
                   initial={{opacity: 0, y: 12}}
                   animate={{opacity: 1, y: 0}}
                   transition={{duration: 0.22}}
-                  className={`group flex flex-col overflow-hidden rounded-2xl border bg-background-50 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg ${
+                  className={`metallic-sheen group flex h-full flex-col overflow-hidden rounded-2xl border bg-background-50 transition-all duration-200 hover:shadow-xl ${
                     isCompared
                       ? 'border-primary-600 ring-1 ring-primary-500/40'
                       : 'border-background-200 hover:border-primary-500/60'
@@ -802,15 +841,15 @@ export function FleetSection({
                     </button>
 
                     {/* Top Interactive Controls: Favorite + Compare */}
-                    <div className="absolute end-3 top-3 flex items-center gap-1.5">
+                    <div className="absolute end-3 top-3 z-[4] flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => toggleFavorite(unit.id)}
                         aria-label={isFav ? (isAr ? 'إزالة من المحفوظة' : 'Remove favorite') : (isAr ? 'حفظ الوحدة' : 'Save unit')}
-                        className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg backdrop-blur-sm transition-colors ${
+                        className={`pointer-events-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg backdrop-blur-sm transition-colors ${
                           isFav
                             ? 'bg-accent-600 text-white'
-                            : 'bg-foreground-950/65 text-white hover:bg-accent-600'
+                            : 'bg-obsidian-950/70 text-white hover:bg-accent-600'
                         }`}
                       >
                         <Heart className={`h-4 w-4 ${isFav ? 'fill-current' : ''}`} />
@@ -819,10 +858,10 @@ export function FleetSection({
                         type="button"
                         onClick={() => toggleCompare(unit.id)}
                         aria-label={isCompared ? (isAr ? 'إزالة من المقارنة' : 'Remove from compare') : (isAr ? 'أضف للمقارنة' : 'Add to compare')}
-                        className={`flex h-9 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-[11px] font-bold backdrop-blur-sm transition-colors ${
+                        className={`pointer-events-auto flex h-9 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-[11px] font-bold backdrop-blur-sm transition-colors ${
                           isCompared
                             ? 'bg-primary-600 text-white'
-                            : 'bg-foreground-950/65 text-white hover:bg-primary-600'
+                            : 'bg-obsidian-950/70 text-white hover:bg-primary-600'
                         }`}
                       >
                         <Scale className="h-3.5 w-3.5" />
@@ -830,12 +869,12 @@ export function FleetSection({
                       </button>
                     </div>
 
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-foreground-950/85 to-transparent p-3.5">
-                      <span className="text-xs font-semibold text-background-50 tabular-nums">
-                        {unit.year} · {t(`status.${unit.status}`)}
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[3] flex items-center justify-between gap-2 bg-gradient-to-t from-obsidian-950/85 to-transparent p-3.5">
+                      <span className="text-xs font-semibold text-alabaster-50">
+                        <span className="font-num text-sm">{unit.year}</span> · {t(`status.${unit.status}`)}
                       </span>
                       {(unit.images?.length ?? 1) > 1 && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-primary-300 tabular-nums">
+                        <span className="inline-flex items-center gap-1 font-num text-xs font-bold text-primary-300">
                           <Camera className="h-3.5 w-3.5" />
                           <span>{unit.images!.length}</span>
                         </span>
@@ -843,7 +882,7 @@ export function FleetSection({
                     </div>
                   </div>
 
-                  <div className="flex flex-1 flex-col p-5">
+                  <div className="relative z-[4] flex flex-1 flex-col p-5">
                     <div className="flex items-center gap-2 text-xs text-foreground-500">
                       <span className="font-bold text-primary-600">{t(`cat.${unit.category}`)}</span>
                       <span aria-hidden="true">·</span>
@@ -868,27 +907,27 @@ export function FleetSection({
 
                     <div className="mt-4 grid grid-cols-3 divide-x divide-background-200 border-y border-background-200 py-3 text-center rtl:divide-x-reverse">
                       <div>
-                        <p className="text-sm font-bold text-foreground-950 tabular-nums">
+                        <p className="font-num text-lg font-bold text-foreground-950">
                           {unit.power > 0 ? unit.power : '—'}
                         </p>
                         <p className="text-[11px] text-foreground-500">{t('fleet.hp')}</p>
                       </div>
                       <div>
-                        <p className="text-sm font-bold text-foreground-950 tabular-nums">
+                        <p className="font-num text-lg font-bold text-foreground-950">
                           {unit.payload > 0 ? unit.payload : '—'}
                         </p>
                         <p className="text-[11px] text-foreground-500">{t('fleet.ton')}</p>
                       </div>
                       <div>
-                        <p className="text-sm font-bold text-foreground-950 tabular-nums">{mileageFormatted}</p>
+                        <p className="font-num text-lg font-bold text-foreground-950">{mileageFormatted}</p>
                         <p className="text-[11px] text-foreground-500">{t('fleet.km')}</p>
                       </div>
                     </div>
 
                     <div className="mt-4 flex items-baseline justify-between">
-                      <p className="font-heading text-2xl font-extrabold text-foreground-950 tabular-nums">
+                      <p className="font-num text-3xl font-bold text-foreground-950">
                         {priceFormatted}{' '}
-                        <span className="text-xs font-bold text-primary-600">{t('fleet.egp')}</span>
+                        <span className="font-heading text-xs font-bold text-primary-600">{t('fleet.egp')}</span>
                       </p>
                     </div>
                     <p className="mt-0.5 text-[11px] text-foreground-500">{t('fleet.priceNote')}</p>
@@ -907,7 +946,7 @@ export function FleetSection({
                         rel="noopener noreferrer"
                         title={t('fleet.whatsapp')}
                         aria-label={t('fleet.whatsapp')}
-                        className="flex h-10 items-center justify-center gap-1.5 rounded-lg border border-emerald-600/35 bg-emerald-600/10 px-3 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-600 hover:text-white whitespace-nowrap shrink-0"
+                        className="flex h-10 items-center justify-center gap-1.5 rounded-lg border border-emerald-600/35 bg-emerald-600/10 px-3 text-xs font-bold text-emerald-700 dark:text-emerald-300 transition-colors hover:bg-emerald-600 hover:text-white whitespace-nowrap shrink-0"
                       >
                         <MessageCircle className="h-3.5 w-3.5" />
                         <span>{t('fleet.whatsapp')}</span>
@@ -922,20 +961,21 @@ export function FleetSection({
                     </div>
                   </div>
                 </motion.article>
+                </TiltCard>
               );
             })}
           </div>
         )}
       </div>
 
-      {/* Floating Comparison Bar (Opposite side of WhatsApp dock) */}
+      {/* Floating Comparison Bar (Stacked cleanly above Appearance Studio trigger) */}
       <AnimatePresence>
         {compareUnits.length > 0 && (
           <motion.div
             initial={{opacity: 0, y: 20}}
             animate={{opacity: 1, y: 0}}
             exit={{opacity: 0, y: 20}}
-            className="fixed bottom-4 start-4 z-30 flex items-center gap-2 rounded-xl border border-primary-400/50 bg-foreground-950 px-3 py-2 text-background-50 shadow-2xl"
+            className="fixed bottom-[68px] start-4 z-30 flex items-center gap-2 rounded-xl border border-primary-400/50 bg-obsidian-950 px-3 py-2 text-alabaster-50 shadow-2xl"
           >
             <button
               type="button"
@@ -951,7 +991,7 @@ export function FleetSection({
               type="button"
               onClick={() => setCompareIds([])}
               aria-label={isAr ? 'مسح المقارنة' : 'Clear comparison'}
-              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-background-50/20 text-background-200 hover:bg-background-50/10"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-alabaster-50/20 text-alabaster-200 hover:bg-alabaster-50/10"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -973,7 +1013,7 @@ export function FleetSection({
       {/* Enhanced Interactive Unit Details Modal */}
       {activeUnit && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-foreground-950/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian-950/75 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -987,7 +1027,7 @@ export function FleetSection({
             className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-background-300 bg-background-50 shadow-2xl"
           >
             <div className="grid grid-cols-1 md:grid-cols-12">
-              <div className="flex flex-col bg-foreground-950/95 md:col-span-5">
+              <div className="flex flex-col bg-obsidian-950/95 md:col-span-5">
                 <div className="relative h-64 w-full flex-1 bg-background-200 md:min-h-[300px]">
                   <TruckImage
                     src={activeGallery[activePhotoIdx] || activeUnit.image}
@@ -1002,18 +1042,18 @@ export function FleetSection({
                           setActivePhotoIdx((idx) => (idx - 1 + activeGallery.length) % activeGallery.length)
                         }
                         aria-label={isAr ? 'الصورة السابقة' : 'Previous photo'}
-                        className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg bg-foreground-950/80 text-white backdrop-blur-sm hover:bg-primary-600"
+                        className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg bg-obsidian-950/80 text-white backdrop-blur-sm hover:bg-primary-600"
                       >
                         {isAr ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
                       </button>
-                      <span className="rounded-md bg-foreground-950/80 px-2.5 py-1 text-[11px] font-bold text-white tabular-nums backdrop-blur-sm">
+                      <span className="rounded-md bg-obsidian-950/80 px-2.5 py-1 font-num text-xs font-bold text-white backdrop-blur-sm">
                         {activePhotoIdx + 1} / {activeGallery.length}
                       </span>
                       <button
                         type="button"
                         onClick={() => setActivePhotoIdx((idx) => (idx + 1) % activeGallery.length)}
                         aria-label={isAr ? 'الصورة التالية' : 'Next photo'}
-                        className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg bg-foreground-950/80 text-white backdrop-blur-sm hover:bg-primary-600"
+                        className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg bg-obsidian-950/80 text-white backdrop-blur-sm hover:bg-primary-600"
                       >
                         {isAr ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                       </button>
@@ -1023,7 +1063,7 @@ export function FleetSection({
                     type="button"
                     onClick={() => setActiveUnit(null)}
                     aria-label="Close"
-                    className="absolute end-3 top-3 flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg bg-foreground-950/80 text-background-50 md:hidden"
+                    className="absolute end-3 top-3 flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg bg-obsidian-950/80 text-alabaster-50 md:hidden"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -1131,7 +1171,7 @@ export function FleetSection({
                       )}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-600/35 bg-emerald-600/10 px-2.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-600 hover:text-white"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-600/35 bg-emerald-600/10 px-2.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white"
                     >
                       <Share2 className="h-3.5 w-3.5" />
                       <span>{isAr ? 'مشاركة' : 'Share'}</span>
@@ -1278,12 +1318,13 @@ export function ServicesAndWhySections({lang, t}: {lang: Lang; t: (k: string) =>
             <p className="max-w-md text-sm leading-7 text-foreground-600">{t('services.desc')}</p>
           </div>
 
-          <div className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-2">
+          {/* Interactive Bento Services Layout */}
+          <div className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-6">
             {[
-              {icon: Wrench, num: '01', title: 'services.maintenance', desc: 'services.maintenanceDesc'},
-              {icon: Truck, num: '02', title: 'services.parts', desc: 'services.partsDesc'},
-              {icon: CreditCard, num: '03', title: 'services.finance', desc: 'services.financeDesc'},
-              {icon: Award, num: '04', title: 'services.delivery', desc: 'services.deliveryDesc'},
+              {icon: Wrench, num: '01', title: 'services.maintenance', desc: 'services.maintenanceDesc', span: 'md:col-span-4', featured: true},
+              {icon: Truck, num: '02', title: 'services.parts', desc: 'services.partsDesc', span: 'md:col-span-2', featured: false},
+              {icon: CreditCard, num: '03', title: 'services.finance', desc: 'services.financeDesc', span: 'md:col-span-2', featured: false},
+              {icon: Award, num: '04', title: 'services.delivery', desc: 'services.deliveryDesc', span: 'md:col-span-4', featured: false},
             ].map((item, idx) => {
               const Icon = item.icon;
               return (
@@ -1293,17 +1334,43 @@ export function ServicesAndWhySections({lang, t}: {lang: Lang; t: (k: string) =>
                   whileInView={{opacity: 1, y: 0}}
                   viewport={{once: true, amount: 0.2}}
                   transition={{duration: 0.28, delay: idx * 0.05}}
-                  className="flex items-start gap-5 rounded-2xl border border-background-200 bg-background-100/50 p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary-400/60 hover:shadow-md"
+                  className={`${item.span} flex items-start gap-5 rounded-2xl p-6 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg ${
+                    item.featured
+                      ? 'shimmer-border industrial-grid text-alabaster-50'
+                      : 'metallic-sheen border border-background-200 bg-background-100/60 hover:border-primary-400/60'
+                  }`}
                 >
-                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-foreground-950 text-primary-400">
+                  <span
+                    className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${
+                      item.featured
+                        ? 'bg-primary-600 text-white'
+                        : 'bg-obsidian-950 text-primary-400 ring-1 ring-primary-400/20'
+                    }`}
+                  >
                     <Icon className="h-5 w-5" />
                   </span>
                   <div>
-                    <p className="font-heading text-xs font-bold text-primary-600 tabular-nums">{item.num}</p>
-                    <h3 className="mt-1 font-heading text-lg font-bold text-foreground-950">
+                    <p
+                      className={`font-num text-sm font-bold ${
+                        item.featured ? 'text-primary-300' : 'text-primary-600'
+                      }`}
+                    >
+                      {item.num}
+                    </p>
+                    <h3
+                      className={`mt-1 font-heading text-lg font-bold ${
+                        item.featured ? 'text-alabaster-50' : 'text-foreground-950'
+                      }`}
+                    >
                       {t(item.title)}
                     </h3>
-                    <p className="mt-1.5 text-xs leading-6 text-foreground-600">{t(item.desc)}</p>
+                    <p
+                      className={`mt-1.5 text-xs leading-6 ${
+                        item.featured ? 'text-alabaster-300' : 'text-foreground-600'
+                      }`}
+                    >
+                      {t(item.desc)}
+                    </p>
                   </div>
                 </motion.div>
               );
@@ -1312,40 +1379,51 @@ export function ServicesAndWhySections({lang, t}: {lang: Lang; t: (k: string) =>
         </div>
       </section>
 
-      <section id="why" className="w-full scroll-mt-20 bg-foreground-950 py-16 text-background-50 md:py-24">
+      <DiagonalDivider topClass="bg-background-50" bottomClass="text-obsidian-950" flip />
+
+      <section id="why" className="industrial-grid w-full scroll-mt-20 bg-obsidian-950 py-16 text-alabaster-50 md:py-24">
         <div className="mx-auto w-full max-w-[1320px] px-4 md:px-8">
           <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
             <div className="lg:col-span-5">
               <p className="text-xs font-bold tracking-wider text-primary-400">{t('why.eyebrow')}</p>
-              <h2 className="mt-2 font-heading text-3xl font-bold text-background-50 [text-wrap:balance] md:text-4xl">
+              <h2 className="mt-2 font-heading text-3xl font-bold text-alabaster-50 [text-wrap:balance] md:text-4xl">
                 {t('why.title')}
               </h2>
-              <p className="mt-4 text-sm leading-7 text-background-300">{t('why.desc')}</p>
+              <p className="mt-4 text-sm leading-7 text-alabaster-300">{t('why.desc')}</p>
               <InspectionChecklist lang={lang} />
             </div>
 
-            <div className="divide-y divide-background-50/15 border-y border-background-50/15 lg:col-span-7 lg:self-start">
+            <div className="divide-y divide-alabaster-50/15 border-y border-alabaster-50/15 lg:col-span-7 lg:self-start">
               {[
                 {num: '01.', title: 'why.point1', desc: 'why.point1Desc'},
                 {num: '02.', title: 'why.point2', desc: 'why.point2Desc'},
                 {num: '03.', title: 'why.point3', desc: 'why.point3Desc'},
                 {num: '04.', title: 'why.point4', desc: 'why.point4Desc'},
                 {num: '05.', title: 'why.point5', desc: 'why.point5Desc'},
-              ].map((pt) => (
-                <div key={pt.num} className="grid grid-cols-1 gap-2 py-5 sm:grid-cols-12 sm:items-baseline">
-                  <p className="font-heading text-sm font-bold text-primary-400 tabular-nums sm:col-span-2">
+              ].map((pt, idx) => (
+                <motion.div
+                  key={pt.num}
+                  initial={{opacity: 0, x: 10}}
+                  whileInView={{opacity: 1, x: 0}}
+                  viewport={{once: true, amount: 0.2}}
+                  transition={{duration: 0.26, delay: idx * 0.04}}
+                  className="grid grid-cols-1 gap-2 py-5 sm:grid-cols-12 sm:items-baseline"
+                >
+                  <p className="font-num text-base font-bold text-primary-400 sm:col-span-2">
                     {pt.num}
                   </p>
                   <div className="sm:col-span-10">
-                    <h3 className="font-heading text-base font-bold text-background-50">{t(pt.title)}</h3>
-                    <p className="mt-1 text-xs leading-6 text-background-300">{t(pt.desc)}</p>
+                    <h3 className="font-heading text-base font-bold text-alabaster-50">{t(pt.title)}</h3>
+                    <p className="mt-1 text-xs leading-6 text-alabaster-300">{t(pt.desc)}</p>
                   </div>
-                </div>
+                </motion.div>
               ))}
             </div>
           </div>
         </div>
       </section>
+
+      <DiagonalDivider topClass="bg-obsidian-950" bottomClass="text-background-50" />
 
       <section className="w-full border-b border-background-200 bg-background-50 py-16 md:py-20">
         <div className="mx-auto w-full max-w-[1320px] px-4 md:px-8">
@@ -1530,8 +1608,8 @@ export function QuoteSection({
                   >
                     {phoneCopied ? (
                       <>
-                        <Check className="h-3 w-3 text-emerald-600" />
-                        <span className="text-emerald-700">{isAr ? 'تم النسخ' : 'Copied'}</span>
+                        <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                        <span className="text-emerald-700 dark:text-emerald-300">{isAr ? 'تم النسخ' : 'Copied'}</span>
                       </>
                     ) : (
                       <>
@@ -1768,7 +1846,7 @@ export function FooterSection({
   onOpenQr: () => void;
 }) {
   return (
-    <footer className="bg-foreground-950 text-background-200">
+    <footer className="industrial-grid bg-obsidian-950 text-alabaster-200">
       <div className="mx-auto grid w-full max-w-[1320px] grid-cols-1 gap-8 px-4 py-12 md:grid-cols-3 md:px-8">
         <div>
           <div className="flex items-center gap-3">
@@ -1776,16 +1854,16 @@ export function FooterSection({
               <Truck className="h-5 w-5" />
             </span>
             <div>
-              <p className="font-heading text-lg font-bold text-background-50">{t('brand.name')}</p>
-              <p className="text-xs text-background-300">{t('brand.sub')}</p>
+              <p className="font-heading text-lg font-bold text-alabaster-50">{t('brand.name')}</p>
+              <p className="text-xs text-alabaster-300">{t('brand.sub')}</p>
             </div>
           </div>
-          <p className="mt-4 text-xs leading-6 text-background-300">{t('footer.about')}</p>
+          <p className="mt-4 text-xs leading-6 text-alabaster-300">{t('footer.about')}</p>
         </div>
 
         <div>
-          <h3 className="text-sm font-bold text-background-50">{t('footer.quickLinks')}</h3>
-          <ul className="mt-3 space-y-2 text-xs text-background-300">
+          <h3 className="text-sm font-bold text-alabaster-50">{t('footer.quickLinks')}</h3>
+          <ul className="mt-3 space-y-2 text-xs text-alabaster-300">
             <li>
               <a href="#fleet" className="hover:text-primary-400">
                 {t('nav.fleet')}
@@ -1815,12 +1893,12 @@ export function FooterSection({
         </div>
 
         <div>
-          <h3 className="text-sm font-bold text-background-50">{t('footer.contactTitle')}</h3>
+          <h3 className="text-sm font-bold text-alabaster-50">{t('footer.contactTitle')}</h3>
           <a
             href={GOOGLE_MAPS_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-3 inline-flex items-center gap-1.5 text-xs text-background-300 underline decoration-primary-400/50 underline-offset-4 hover:text-primary-400"
+            className="mt-3 inline-flex items-center gap-1.5 text-xs text-alabaster-300 underline decoration-primary-400/50 underline-offset-4 hover:text-primary-400"
           >
             <MapPin className="h-3.5 w-3.5 text-primary-400 shrink-0" />
             <span>{t('quote.address')}</span>
@@ -1828,7 +1906,7 @@ export function FooterSection({
           <div className="mt-2">
             <a
               href="tel:+201090050505"
-              className="inline-block text-sm font-bold text-primary-400 tabular-nums"
+              className="inline-block font-num text-lg font-bold text-primary-400"
               dir="ltr"
             >
               +20 10 900 50 505
@@ -1849,7 +1927,7 @@ export function FooterSection({
               <button
                 type="button"
                 onClick={onOpenOwnerAuth}
-                className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-background-50/20 px-3.5 py-2 text-xs font-semibold text-background-200 hover:border-primary-400 hover:text-primary-400"
+                className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-alabaster-50/20 px-3.5 py-2 text-xs font-semibold text-alabaster-200 hover:border-primary-400 hover:text-primary-400"
               >
                 <Lock className="h-3.5 w-3.5" />
                 <span>{t('header.ownerLogin')}</span>
@@ -1859,7 +1937,7 @@ export function FooterSection({
             <button
               type="button"
               onClick={onOpenQr}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-background-50/20 px-3.5 py-2 text-xs font-semibold text-background-200 hover:border-primary-400 hover:text-primary-400"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-alabaster-50/20 px-3.5 py-2 text-xs font-semibold text-alabaster-200 hover:border-primary-400 hover:text-primary-400"
             >
               <QrCode className="h-3.5 w-3.5 text-primary-400" />
               <span>QR</span>
@@ -1868,7 +1946,7 @@ export function FooterSection({
         </div>
       </div>
 
-      <div className="border-t border-background-50/10 py-4 text-center text-xs text-background-300">
+      <div className="border-t border-alabaster-50/10 py-4 text-center text-xs text-alabaster-300">
         © {new Date().getFullYear()} {t('brand.name')}
       </div>
     </footer>
@@ -1901,7 +1979,7 @@ export function FloatingContactDock({lang, t}: {lang: Lang; t: (k: string) => st
       <a
         href="tel:+201090050505"
         aria-label={t('contact.callNow')}
-        className="flex h-11 items-center gap-1.5 rounded-xl border border-primary-400/40 bg-foreground-950 px-3.5 text-xs font-bold text-primary-400 shadow-lg transition-transform hover:-translate-y-0.5 hover:text-primary-300 whitespace-nowrap"
+        className="flex h-11 items-center gap-1.5 rounded-xl border border-primary-400/40 bg-obsidian-950 px-3.5 text-xs font-bold text-primary-400 shadow-lg transition-transform hover:-translate-y-0.5 hover:text-primary-300 whitespace-nowrap"
       >
         <Phone className="h-4 w-4 shrink-0" />
         <span className="hidden sm:inline">{t('contact.callNow')}</span>

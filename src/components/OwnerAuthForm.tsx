@@ -130,7 +130,7 @@ export function OwnerAuthForm({
       className={`rounded-xl border border-background-300 bg-background-100/80 ${compact ? 'p-3.5' : 'p-5'}`}
     >
       <div className="mb-3 flex items-center gap-2.5">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-foreground-950 text-primary-400">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-obsidian-950 text-primary-400">
           <Lock className="h-4 w-4" />
         </span>
         <div>

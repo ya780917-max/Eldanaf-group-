@@ -54,7 +54,7 @@ export function Header({
       <div className="mx-auto flex h-16 w-full max-w-[1320px] items-center justify-between gap-8 px-4 md:h-20 md:px-8">
         {/* Zone 1: Brand wordmark */}
         <a href="#hero" className="flex items-center gap-3 shrink-0">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-foreground-950 text-primary-400 shadow-sm md:h-11 md:w-11">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-obsidian-950 text-primary-400 ring-1 ring-primary-400/20 shadow-sm md:h-11 md:w-11">
             <Truck className="h-5 w-5 md:h-6 md:w-6" />
           </span>
           <span className="flex flex-col leading-none">
@@ -162,7 +162,7 @@ export function Header({
               className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-background-300 bg-background-100 text-sm font-semibold text-foreground-900"
             >
               <Phone className="h-4 w-4 text-primary-600" />
-              <span className="font-label tracking-wide tabular-nums" dir="ltr">
+              <span className="font-num text-base font-bold tracking-wide" dir="ltr">
                 +20 10 900 50 505
               </span>
             </a>

@@ -328,7 +328,7 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
                       isPortrait ? 'object-[center_35%]' : 'object-center'
                     }`}
                   />
-                  <span className="pointer-events-none absolute end-3 top-3 flex h-8 w-8 items-center justify-center rounded-lg bg-foreground-950/70 text-background-50 opacity-0 backdrop-blur-sm transition-opacity duration-200 group-hover:opacity-100">
+                  <span className="pointer-events-none absolute end-3 top-3 flex h-8 w-8 items-center justify-center rounded-lg bg-obsidian-950/75 text-alabaster-50 opacity-0 backdrop-blur-sm transition-opacity duration-200 group-hover:opacity-100">
                     <Maximize2 className="h-4 w-4" />
                   </span>
                 </button>
@@ -359,7 +359,7 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
       {/* Luxury Fullscreen Photo Lightbox Modal */}
       {activePhoto && lightboxIndex !== null && (
         <div
-          className="fixed inset-0 z-50 flex flex-col justify-between bg-foreground-950/95 p-4 text-background-50 backdrop-blur-md md:p-8"
+          className="fixed inset-0 z-50 flex flex-col justify-between bg-obsidian-950/95 p-4 text-alabaster-50 backdrop-blur-md md:p-8"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -373,7 +373,7 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
           <div className="mx-auto flex w-full max-w-[1200px] items-center justify-between gap-4">
             <div className="min-w-0">
               <p className="truncate font-heading text-sm font-bold text-white">{placeName}</p>
-              <p className="text-xs text-background-300 tabular-nums">
+              <p className="font-num text-sm text-alabaster-300">
                 {String(lightboxIndex + 1).padStart(2, '0')} / {String(photos.length).padStart(2, '0')}
               </p>
             </div>
@@ -383,7 +383,7 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
                 type="button"
                 onClick={() => setZoomed((z) => !z)}
                 aria-label={zoomed ? (isAr ? 'تصغير' : 'Zoom out') : (isAr ? 'تكبير' : 'Zoom in')}
-                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-background-50/20 bg-background-50/10 text-white transition-colors hover:bg-primary-600"
+                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-alabaster-50/20 bg-alabaster-50/10 text-white transition-colors hover:bg-primary-600"
               >
                 {zoomed ? <ZoomOut className="h-4 w-4" /> : <ZoomIn className="h-4 w-4" />}
               </button>
@@ -391,7 +391,7 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
                 href={activePhoto.googleMapsUri || primaryMapsLink}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-background-50/20 bg-background-50/10 px-4 text-xs font-semibold text-white transition-colors hover:bg-primary-600 whitespace-nowrap"
+                className="inline-flex h-10 items-center gap-2 rounded-lg border border-alabaster-50/20 bg-alabaster-50/10 px-4 text-xs font-semibold text-white transition-colors hover:bg-primary-600 whitespace-nowrap"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
                 <span>{t('gallery.openMaps')}</span>
@@ -403,7 +403,7 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
                   setLightboxIndex(null);
                 }}
                 aria-label="Close"
-                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-background-50/20 bg-background-50/10 text-white transition-colors hover:bg-background-50/20"
+                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-alabaster-50/20 bg-alabaster-50/10 text-white transition-colors hover:bg-alabaster-50/20"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -416,7 +416,7 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
               type="button"
               onClick={handlePrev}
               aria-label="Previous photo"
-              className="absolute start-2 z-10 flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg border border-background-50/20 bg-foreground-950/75 text-white backdrop-blur-sm transition-colors hover:bg-primary-600 md:start-4"
+              className="absolute start-2 z-10 flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg border border-alabaster-50/20 bg-obsidian-950/75 text-white backdrop-blur-sm transition-colors hover:bg-primary-600 md:start-4"
             >
               {isAr ? <ChevronRight className="h-5 w-5" /> : <ChevronLeft className="h-5 w-5" />}
             </button>
@@ -434,7 +434,7 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
                   CURATED_FALLBACK_PHOTOS[lightboxIndex % CURATED_FALLBACK_PHOTOS.length].fullUrl
                 }
                 alt={`${placeName} — ${lightboxIndex + 1}`}
-                className={`max-h-[72vh] w-auto max-w-full rounded-xl border border-background-50/15 object-contain shadow-2xl transition-transform duration-300 ${
+                className={`max-h-[72vh] w-auto max-w-full rounded-xl border border-alabaster-50/15 object-contain shadow-2xl transition-transform duration-300 ${
                   zoomed ? 'scale-150' : 'scale-100'
                 }`}
               />
@@ -444,14 +444,14 @@ export function ShowroomGallerySection({lang, t}: {lang: Lang; t: (k: string) =>
               type="button"
               onClick={handleNext}
               aria-label="Next photo"
-              className="absolute end-2 z-10 flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg border border-background-50/20 bg-foreground-950/75 text-white backdrop-blur-sm transition-colors hover:bg-primary-600 md:end-4"
+              className="absolute end-2 z-10 flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg border border-alabaster-50/20 bg-obsidian-950/75 text-white backdrop-blur-sm transition-colors hover:bg-primary-600 md:end-4"
             >
               {isAr ? <ChevronLeft className="h-5 w-5" /> : <ChevronRight className="h-5 w-5" />}
             </button>
           </div>
 
           {/* Bottom Attributions & Google Maps Credit */}
-          <div className="mx-auto flex w-full max-w-[1200px] flex-wrap items-center justify-between gap-3 border-t border-background-50/15 pt-4 text-xs text-background-300">
+          <div className="mx-auto flex w-full max-w-[1200px] flex-wrap items-center justify-between gap-3 border-t border-alabaster-50/15 pt-4 text-xs text-alabaster-300">
             <div className="flex flex-wrap items-center gap-3">
               {activePhoto.attributions.length > 0 ? (
                 <span>
